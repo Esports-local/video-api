@@ -198,7 +198,7 @@ class ShortsClipsTest(TestCase):
         v.header = {"match": {"year": 2026, "league": "LCK", "name": "Grand final: GEN vs HLE", "set": 1},
                     "teams": {"blue": {"name": "GEN"}, "red": {"name": "HLE"}}}
         v.save(update_fields=["header"])
-        ov = sh.overlay(v, [11, 12, 14], [{"start_sec": 1313.5, "end_sec": 1336.5}], "듀로의 즉시 복수")
+        ov = sh.overlay(v, [11, 12, 14], [{"start_sec": 1313.5, "end_sec": 1336.5}], "듀로의 즉시 복수", captions=True)
         self.assertEqual(ov["title_lines"], ["2026 LCK 결승 1세트", "듀로의 즉시 복수"])
         self.assertEqual(ov["captions"], [
             {"start_sec": 1320.5, "end_sec": 1326.5, "lines": ["Kanavi, Ruler 잡고", "킬 젠지 3 : 4 한화생명"]},
@@ -208,7 +208,7 @@ class ShortsClipsTest(TestCase):
                                                      "title": "듀로의 즉시 복수", "event_ids": [11, 12]},
                              content_type="application/json")
         self.assertEqual(cs.call_args.args[4], ["2026 LCK 결승 1세트", "듀로의 즉시 복수"])
-        self.assertEqual(len(cs.call_args.args[5]), 2)
+        self.assertEqual(cs.call_args.args[5], [])  # 설명 자막은 꺼 둠 (CAPTIONS)
 
     def test_player_dictionary_in_captions(self, _src):
         from api.shorts import shorts as sh
@@ -222,8 +222,8 @@ class ShortsClipsTest(TestCase):
         self.assertEqual(Player.objects.get(name__iexact="kanavi").team, "HLE")  # header 선수는 팀을 맞춤
         self.assertEqual(r["missing"], ["Ruler"])  # 경기에 나왔는데 사전에 없음
         segs = [{"start_sec": 1313.5, "end_sec": 1336.5}]
-        caps = sh.overlay(v, [11, 12], segs, "t")["captions"]
+        caps = sh.overlay(v, [11, 12], segs, "t", captions=True)["captions"]
         self.assertEqual([c["lines"][0] for c in caps], ["카나비, Ruler 잡고", "Duro, 카나비 잡고"])  # 사전에 없으면 영어
-        before = sh.make_key(v, segs, "t", [11, 12], sh.overlay(v, [11, 12], segs, "t"))
+        before = sh.make_key(v, segs, "t", [11, 12], sh.overlay(v, [11, 12], segs, "t", captions=True))
         Player.objects.filter(name="Ruler").update(name_ko="룰러")
-        self.assertNotEqual(before, sh.make_key(v, segs, "t", [11, 12], sh.overlay(v, [11, 12], segs, "t")))  # 사전을 고치면 다시 렌더
+        self.assertNotEqual(before, sh.make_key(v, segs, "t", [11, 12], sh.overlay(v, [11, 12], segs, "t", captions=True)))  # 사전을 고치면 다시 렌더

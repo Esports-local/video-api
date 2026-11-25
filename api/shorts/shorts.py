@@ -155,7 +155,8 @@ def title_for(v: GameVideo, picked: list[dict]) -> str:
     return f"{head} · " + ", ".join(f"{k} {n}" for k, n in counts.items())
 
 
-LAYOUT_VERSION = "v3"  # 렌더 화면 구성 (v2: 11-23 위 제목 + 가운데 1180x1080 + 설명 자막, v3: 자막을 킬 시각부터). 바꾸면 다시 렌더
+LAYOUT_VERSION = "v5"  # 렌더 화면 구성 (v2: 11-23 위 제목 + 가운데 1180x1080 + 설명 자막, v3: 자막을 킬 시각부터, v4: 1080x1920·crf 18, v5: 설명 자막 끔). 바꾸면 다시 렌더
+CAPTIONS = False  # 설명 자막을 영상에 넣을지 (11-25 KDA 표를 가려 일단 끔, 만드는 코드는 둠)
 
 
 def make_key(v: GameVideo, segments: list[dict], title: str, event_ids: list | None = None,
@@ -178,13 +179,17 @@ def match_line(v: GameVideo) -> str:
     return " ".join(str(x) for x in (m.get("year"), m.get("league"), stage, f"{m['set']}세트" if m.get("set") else "") if x)
 
 
-def overlay(v: GameVideo, event_ids: list, segments: list[dict], title: str) -> dict:
+def overlay(v: GameVideo, event_ids: list, segments: list[dict], title: str, captions: bool | None = None) -> dict:
     """렌더에 넘길 위 제목 줄과 설명 자막 (이벤트 데이터로 틀을 채움, LLM 없음).
+    captions: 설명 자막을 만들지 (None 이면 CAPTIONS 설정, 지금은 꺼져 있어 빈 목록).
 
     킬: "{킬한 선수}, {당한 선수} 잡고" / "킬 {블루 팀} {점수} : {점수} {레드 팀}" (당한 선수를 모르면 "{킬한 선수} 킬").
     선수 이름은 Player 사전으로 한국어로 바꾼다 (없으면 영어 그대로).
     오브젝트: "{팀} {용 종류·바론…}". 타워는 넣지 않는다. 이벤트 시각(op.gg)부터 다음 자막 전까지(길어도 6초).
     """
+    title_lines = [x for x in (match_line(v), title) if x]
+    if not (CAPTIONS if captions is None else captions):
+        return {"title_lines": title_lines, "captions": []}
     try:
         evs = {e["id"]: e for e in events(v)}
     except ApiError:
@@ -212,7 +217,7 @@ def overlay(v: GameVideo, event_ids: list, segments: list[dict], title: str) -> 
         caps.append({"start_sec": round(t_of(e), 2), "end_sec": round(t_of(e) + 6.0, 2), "lines": lines})
     for a, b in zip(caps, caps[1:]):  # 다음 자막이 나오면 앞 자막은 끝
         a["end_sec"] = min(a["end_sec"], b["start_sec"])
-    return {"title_lines": [x for x in (match_line(v), title) if x], "captions": caps}
+    return {"title_lines": title_lines, "captions": caps}
 
 
 def request(v: GameVideo, event_ids: list[int], pre: float, post: float) -> tuple[Short, bool]:
