@@ -2,7 +2,7 @@
 
 from django.test import SimpleTestCase
 
-from api.exceptions import first_message
+from core.exceptions import first_message
 
 
 class FirstMessageTests(SimpleTestCase):

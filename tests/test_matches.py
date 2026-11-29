@@ -7,8 +7,9 @@ from pathlib import Path
 from django.core.management import CommandError, call_command
 from django.test import TestCase
 
-from matches import outputs
-from matches.models import GameVideo
+from domain.common import outputs
+from domain.common.models import Video
+from domain.esport.models import LolGame
 
 # analyzer work/header.json 의 result (pipeline/header.py)
 HEADER = {
@@ -48,33 +49,34 @@ class SaveVideoTest(TestCase):
         self.write("header", HEADER)
         self.write("preprocess", {"duration_sec": 60.0})
         v = outputs.save_video(self.work, "game_1080", "t", "ko")
-        self.assertEqual((v.header, v.duration, sorted(v.results)), (HEADER, 60.0, ["header", "preprocess"]))
+        self.assertEqual((v.lol.header, v.duration, sorted(v.results)), (HEADER, 60.0, ["header", "preprocess"]))
 
         self.write("header", {**{k: {} for k in HEADER}, "players": [], "error": "ConnectError: op.gg"})
         v = outputs.save_video(self.work, "game_1080", "t", "ko")
-        self.assertEqual(v.header, HEADER)  # analyzer 가 op.gg 에서 못 받으면 이전 헤더를 둔다
+        self.assertEqual(v.lol.header, HEADER)  # analyzer 가 op.gg 에서 못 받으면 이전 헤더를 둔다
 
     def test_import_outputs_records_match_set(self):
         self.write("header", HEADER)
         call_command("import_outputs", "game_1080", "--match", "32706", "--set", "2",
                      "--outputs-dir", self.tmp.name, stdout=open("/dev/null", "w"))
-        v = GameVideo.objects.get(work_name="game_1080")
-        self.assertEqual((v.opgg_match, v.set_number, v.header["match"]["set"]), (32706, 2, 2))
+        v = Video.objects.get(work_name="game_1080")
+        self.assertEqual((v.lol.opgg_match, v.lol.set_number, v.lol.header["match"]["set"]), (32706, 2, 2))
 
     def test_import_outputs_video_name(self):
         out = open("/dev/null", "w")
         call_command("import_outputs", "game_1080", "--video", "game.mp4", "--outputs-dir", self.tmp.name, stdout=out)
-        v = GameVideo.objects.get(work_name="game_1080")
+        v = Video.objects.get(work_name="game_1080")
         self.assertEqual((v.playback_name, v.video_name), ("game.mp4", ""))  # 재분석 대상(video_name)은 그대로
         call_command("import_outputs", "game_1080", "--outputs-dir", self.tmp.name, stdout=out)
-        self.assertEqual(GameVideo.objects.get(work_name="game_1080").playback_name, "game.mp4")  # 안 주면 그대로
+        self.assertEqual(Video.objects.get(work_name="game_1080").playback_name, "game.mp4")  # 안 주면 그대로
         with self.assertRaises(CommandError):
             call_command("import_outputs", "game_1080", "--video", "../x.mp4", "--outputs-dir", self.tmp.name, stdout=out)
 
 
 class MatchInfoTest(TestCase):
     def test_detail_match_from_header(self):
-        v = GameVideo.objects.create(title="t", work_name="t", header=HEADER)
+        v = Video.objects.create(title="t", work_name="t")
+        LolGame.objects.create(video=v, header=HEADER)
         d = self.client.get(f"/games/{v.id}").json()
         m = d["match"]
         self.assertEqual((m["tournament"], m["game"], m["score"], m["winner"], m["video_url"]),
@@ -84,5 +86,5 @@ class MatchInfoTest(TestCase):
         self.assertEqual(self.client.get("/games").json()[0]["teams"], {"blue": "T1", "red": "BLG"})
 
     def test_no_header(self):
-        v = GameVideo.objects.create(title="t", work_name="t")
+        v = Video.objects.create(title="t", work_name="t")
         self.assertIsNone(self.client.get(f"/games/{v.id}").json()["match"])

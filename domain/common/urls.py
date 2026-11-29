@@ -1,0 +1,20 @@
+"""장르와 상관없는 영상 엔드포인트: 영상 등록·분석, 대사·컷 검수"""
+from django.urls import path
+
+from domain.common.games import views as games
+
+urlpatterns = [
+    path("games", games.game_list),                                                        # GET 영상 목록 · POST 영상 등록 + 분석 시작 (1·8번)
+    path("games/<int:pk>", games.game_detail),                                             # GET 영상 상세 + 단계 상태 + 경기 정보 (2번)
+    path("games/<int:pk>/lines", games.game_lines),                                        # GET 대사 + 그 시점 화면 정보 + 검수 (4번)
+    path("games/<int:pk>/lines/<int:line_id>/review", games.game_line_review),             # POST 대사 검수 저장: 고친 문장 · O/X (13번)
+    path("games/<int:pk>/analysis", games.game_analysis),                                  # GET 단계 결과 원본 JSON (5번)
+    path("games/<int:pk>/analyze", games.game_analyze),                                    # POST 단계 다시 실행 (9번)
+    path("games/<int:pk>/cancel", games.game_cancel),                                      # POST 분석 중지 (10번)
+    path("genres", games.genre_list),                                                      # GET 장르 정의: 장르별 단계 (스펙 번호 없음)
+    path("sources", games.source_list),                                                    # GET 고를 수 있는 원본 영상 목록 (12번)
+    path("games/<int:pk>/cuts/reviews", games.game_cut_reviews),                           # GET 장면 전환 검수·수정 목록 (19번)
+    path("games/<int:pk>/cuts/<int:transition_id>/review", games.game_cut_review),         # POST 장면 전환 검수·수정 저장 (20번)
+    path("games/<int:pk>/cuts", games.game_cut_add),                                       # POST 놓친 장면 전환 추가 (21번)
+    path("games/<int:pk>/cuts/added/<int:added_id>/remove", games.game_cut_added_remove),  # POST 추가한 장면 전환 지우기 (22번)
+]

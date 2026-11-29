@@ -2,7 +2,7 @@
 
 from django.test import TestCase
 
-from matches.models import GameVideo, LineReview
+from domain.common.models import Video, LineReview
 
 LINES = [
     {"id": 1, "start_sec": 10.0, "end_sec": 12.0, "speaker": None, "language": "ko", "text": "캐리아 좋아요"},
@@ -16,7 +16,7 @@ def asr(lines):
 
 class LineReviewTest(TestCase):
     def setUp(self):
-        self.v = GameVideo.objects.create(title="t", work_name="game_1080", video_name="game_1080.mp4",
+        self.v = Video.objects.create(title="t", work_name="game_1080", video_name="game_1080.mp4",
                                           analyze_status="done", results=asr(LINES))
 
     def post(self, line_id, body):

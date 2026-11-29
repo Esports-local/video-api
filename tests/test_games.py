@@ -2,7 +2,7 @@
 
 from django.test import TestCase
 
-from matches.models import GameVideo
+from domain.common.models import Video
 
 RUNS = [
     {"tag": "team", "slot": "blue", "kind": "team", "text": "T1", "raw": "T1", "start_sec": 0, "end_sec": 100, "conf": 0.9, "samples": 200},
@@ -24,7 +24,7 @@ def stage(name, result):
 class GamesTest(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.v = GameVideo.objects.create(
+        cls.v = Video.objects.create(
             title="테스트 세트", work_name="t", duration=100.0, analyze_status="done",
             run_log=[{"stage": "asr", "elapsed_sec": 5.0}],
             results={"roi_ocr": stage("roi_ocr", {"layout": "x.json", "sample_fps": 2.0, "runs": RUNS}),
@@ -41,12 +41,12 @@ class GamesTest(TestCase):
         self.assertIsNone(d["video_url"])  # 원본 파일 이름을 모르면 재생 주소 없음
 
     def test_video_url(self):
-        v = GameVideo.objects.create(title="원본 있음", work_name="lck_900-1500s", video_name="lck final.mp4")
+        v = Video.objects.create(title="원본 있음", work_name="lck_900-1500s", video_name="lck final.mp4")
         with self.settings(MAIN_PUBLIC_URL="http://localhost:8001/"):
             d = self.client.get(f"/games/{v.id}").json()
         self.assertEqual(d["video"], "lck final.mp4")
         self.assertEqual(d["video_url"], "http://localhost:8001/videos/lck%20final.mp4/file")
-        part = GameVideo.objects.create(title="구간", work_name="lck_final_900-1500s", playback_name="lck_final.mp4")
+        part = Video.objects.create(title="구간", work_name="lck_final_900-1500s", playback_name="lck_final.mp4")
         d = self.client.get(f"/games/{part.id}").json()
         self.assertEqual((d["video"], d["video_url"]), (None, "http://localhost:8001/videos/lck_final.mp4/file"))
 

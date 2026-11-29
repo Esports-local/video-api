@@ -1,0 +1,16 @@
+"""해설 대사 사람 검수 (LineReview): /lines 응답에 붙인다."""
+
+from domain.common.models import Video, LineReview
+
+
+def current(v: Video, lines: list[dict]) -> dict[int, LineReview]:
+    """{대사 id: 검수}. 검수한 뒤 ASR 원문이 바뀐 대사(asr 다시 실행)는 빠진다."""
+    asr = {line["id"]: line["text"] for line in lines}
+    return {r.line_id: r for r in v.reviews.all() if asr.get(r.line_id) == r.asr_text}
+
+
+def as_json(r: LineReview | None) -> dict | None:
+    if r is None:
+        return None
+    return {"text": r.text or None, "reviewed": r.reviewed, "updated_at": r.updated_at.isoformat()}
+

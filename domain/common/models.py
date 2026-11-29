@@ -1,0 +1,110 @@
+"""장르와 상관없는 영상과 분석 결과 저장. api 는 analyzer 가 만든 결과를 저장하고 돌려주기만 한다.
+
+- Video: 영상 하나 (LoL 세트·드라마 회차·예능 회차). analyzer 단계 결과(work/<stage>.json)를 통째로 저장
+- LineReview: 대사 원문 사람 검수 · CutReview / CutAdded: 장면 전환 검수·추가
+장르별 정보는 도메인 모델이 Video 와 1:1 로 붙는다: LoL 은 esport.LolGame(경기·세트·header), 드라마는 drama.DramaEpisode(회차·TMDB)
+"""
+
+from django.db import models
+
+
+class AnalyzeStatus(models.TextChoices):
+    PENDING = "pending"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class Video(models.Model):
+    """영상 하나 (언어별로 따로). analyzer 결과(work/<stage>.json)를 통째로 저장한다.
+
+    스펙 시트의 /games 가 이 모델이다 (주소는 예전 이름 그대로). 테이블도 예전 이름(matches_gamevideo) 그대로.
+    """
+
+    title = models.CharField(max_length=200)
+    genre = models.CharField(max_length=10, default="lol")  # lol | drama | variety
+    language = models.CharField(max_length=5, default="ko")  # 영상 언어 ko | en
+    work_name = models.CharField(max_length=200, unique=True)  # analyzer outputs/<이름> (영상 파일 이름에서 확장자 뺀 것)
+    video_name = models.CharField(max_length=300, blank=True)  # analyzer VIDEOS_ROOT 의 원본 파일 이름 (분석 대상)
+    # 재생·숏폼 렌더에 쓰는 원본 파일 이름 (video_url). 구간 분석 폴더(<영상>_900-1500s)를 넣을 때 쓴다.
+    # video_name 에 넣으면 "분석 다시 실행"이 구간이 아니라 원본 전체를 분석하므로 따로 둔다
+    playback_name = models.CharField(max_length=300, blank=True)
+    job_id = models.CharField(max_length=100, blank=True)  # 진행 중이거나 마지막 analyzer 작업
+    error = models.TextField(blank=True)  # 마지막 작업이 실패한 이유
+    duration = models.FloatField(null=True, blank=True)
+    analyze_status = models.CharField(max_length=10, choices=AnalyzeStatus.choices, default=AnalyzeStatus.PENDING)
+    run_log = models.JSONField(default=list, blank=True)  # work/run_log.json
+    results = models.JSONField(default=dict, blank=True)  # {stage: work/<stage>.json 전체}
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+        db_table = "matches_gamevideo"
+
+    def __str__(self):
+        return self.title
+
+
+class LineReview(models.Model):
+    """해설 대사 하나의 사람 검수. analyzer 결과(Video.results)와 따로 두어 분석을 다시 돌려도 남는다.
+
+    - text: 사람이 고친 문장. 비어 있으면 ASR 원문 그대로 (안 고침). 번역할 때 ASR 원문 대신 쓴다
+    - reviewed: 검수했는지 (화면의 O / X)
+    - asr_text: 검수할 때의 ASR 원문. 지금 ASR 원문과 다르면 (asr 를 다시 돌림) 이 검수는 쓰지 않는다
+    """
+
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="reviews")
+    line_id = models.PositiveIntegerField()  # asr 대사 id
+    asr_text = models.TextField()
+    text = models.TextField(blank=True)
+    reviewed = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["video", "line_id"]
+        constraints = [models.UniqueConstraint(fields=["video", "line_id"], name="unique_line_review")]
+
+    def __str__(self):
+        return f"{self.video_id}#{self.line_id}"
+
+
+class CutReview(models.Model):
+    """장면 전환(segments 단계 transition) 하나의 사람 검수: 통과(pass) · 불통(fail)과 수정(시각·종류·전환 아님).
+
+    판정과 수정은 따로다 (통과인 채로 시각만 고칠 수 있다). 둘 다 없으면 행을 지운다.
+    analyzer 결과와 따로 두어 분석을 다시 돌려도 남는다. 검수할 때의 원래 전환 시각·종류(start_sec·kind)를 같이 저장하고,
+    segments 를 다시 돌려 같은 번호의 전환 시각(0.05초)이나 종류가 바뀌었으면 이 검수는 쓰지 않는다.
+    수정은 api 가 9번으로 context 를 다시 돌릴 때 analyzer 에 넘겨 숏폼에 반영된다 (domain/common/games/cuts.py job_fixes).
+    """
+
+    class Verdict(models.TextChoices):
+        PASS = "pass"
+        FAIL = "fail"
+
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="cut_reviews")
+    transition_id = models.PositiveIntegerField()
+    start_sec = models.FloatField()          # 원래 전환 시각 (analyzer)
+    kind = models.CharField(max_length=10)  # 원래 전환 종류: cut · dissolve · wipe
+    verdict = models.CharField(max_length=4, choices=Verdict.choices, blank=True, default="")  # 빈 값 = 판정 안 함
+    fix_start_sec = models.FloatField(null=True, blank=True)  # 사람이 고친 시각 (없으면 안 고침)
+    fix_end_sec = models.FloatField(null=True, blank=True)
+    fix_kind = models.CharField(max_length=10, blank=True, default="")
+    removed = models.BooleanField(default=False)  # 전환이 아님 (지움)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["video_id", "transition_id"]
+        constraints = [models.UniqueConstraint(fields=["video", "transition_id"], name="uniq_cut_review")]
+
+
+class CutAdded(models.Model):
+    """analyzer 가 놓친 장면 전환을 사람이 추가한 것 (스펙 21·22번). segments 결과와 따로 두어 다시 분석해도 남는다."""
+
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="cut_added")
+    start_sec = models.FloatField()
+    end_sec = models.FloatField()
+    kind = models.CharField(max_length=10, default="cut")  # cut · dissolve · wipe
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["video_id", "start_sec"]

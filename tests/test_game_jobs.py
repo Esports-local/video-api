@@ -7,10 +7,10 @@ from unittest import mock
 
 from django.test import TestCase
 
-from api.exceptions import ApiError
-from api.games import jobs
-from matches import outputs
-from matches.models import GameVideo
+from core.exceptions import ApiError
+from domain.common.games import jobs
+from domain.common import outputs
+from domain.common.models import Video
 
 SOURCES = [
     {"name": "game_1080.mp4", "size_bytes": 1, "duration_sec": 60.0, "width": 1920, "height": 1080,
@@ -26,10 +26,10 @@ class GameJobTest(TestCase):
         work = Path(self.tmp.name) / "game_1080" / "work"
         work.mkdir(parents=True)
         (work / "preprocess.json").write_text(json.dumps({"stage": "preprocess", "result": {"duration_sec": 60.0}}))
-        patches = [mock.patch("api.games.analyzer.list_videos", return_value=SOURCES),
-                   mock.patch("api.games.analyzer.start_job", return_value={"status": "running"}),
+        patches = [mock.patch("domain.common.games.analyzer.list_videos", return_value=SOURCES),
+                   mock.patch("domain.common.games.analyzer.start_job", return_value={"status": "running"}),
                    # 실제 analyzer 에 묻지 않게: 기본은 "진행 중"
-                   mock.patch("api.games.analyzer.get_job", return_value={"status": "running", "current_stage": None,
+                   mock.patch("domain.common.games.analyzer.get_job", return_value={"status": "running", "current_stage": None,
                                                                         "stages": [], "elapsed_sec": 0.0}),
                    mock.patch.object(outputs, "OUTPUTS_ROOT", Path(self.tmp.name))]
         self.mocks = [p.start() for p in patches]
@@ -48,30 +48,44 @@ class GameJobTest(TestCase):
         body = {"video": "game_1080.mp4", "match": 32706, "set": 2, "stages": ["asr"]}
         r = self.client.post("/games", body, content_type="application/json")
         self.assertEqual(r.status_code, 201)
-        v = GameVideo.objects.get()
-        self.assertEqual((v.opgg_match, v.set_number), (32706, 2))
+        v = Video.objects.get()
+        self.assertEqual((v.lol.opgg_match, v.lol.set_number), (32706, 2))
         args = self.mocks[1].call_args.args
         self.assertEqual((args[2], args[3]["header"]), (["header", "asr"], {"match": 32706, "set": 2}))
         extra = args[3]["asr"]["terms_extra"]  # 받아쓰기 교정에 선수·팀 이름 사전
         self.assertIn({"text": "젠지", "kind": "team", "name": "GEN"}, extra)
-        GameVideo.objects.update(analyze_status="done")
+        Video.objects.update(analyze_status="done")
         bad = self.client.post("/games", {**body, "set": "x"}, content_type="application/json")
         self.assertEqual(bad.status_code, 400)
 
     def test_header_dropped_without_match(self):
-        v = GameVideo.objects.create(title="t", work_name="game_1080", analyze_status="done")
+        v = Video.objects.create(title="t", work_name="game_1080", analyze_status="done")
         r = self.client.post(f"/games/{v.id}/analyze", {"stages": ["header", "asr"]}, content_type="application/json")
         self.assertEqual(r.status_code, 202)
         self.assertEqual(self.mocks[1].call_args.args[2], ["asr"])  # 경기·세트를 모르면 header 는 뺀다
-        GameVideo.objects.filter(pk=v.pk).update(analyze_status="done")
+        Video.objects.filter(pk=v.pk).update(analyze_status="done")
         r = self.client.post(f"/games/{v.id}/analyze", {"stages": ["header"]}, content_type="application/json")
         self.assertEqual(r.status_code, 400)
+
+    def test_context_gets_cut_fixes(self):
+        from domain.common.models import CutAdded, CutReview
+        seg = {"stage": "segments", "result": {"transitions": [{"id": 1, "start_sec": 10.0, "end_sec": 10.0, "kind": "cut"}]}}
+        v = Video.objects.create(title="t", work_name="game_1080", analyze_status="done", results={"segments": seg})
+        CutReview.objects.create(video=v, transition_id=1, start_sec=10.0, kind="cut", verdict="pass",
+                                 fix_start_sec=10.5, fix_end_sec=10.5, fix_kind="cut")
+        CutAdded.objects.create(video=v, start_sec=30.0, end_sec=30.0, kind="cut")
+        r = self.client.post(f"/games/{v.id}/analyze", {"stages": ["context", "shorts"]}, content_type="application/json")
+        self.assertEqual(r.status_code, 202)
+        params = self.mocks[1].call_args.args[3]
+        self.assertEqual(params["context"]["cut_fixes"], [
+            {"transition_id": 1, "orig_start_sec": 10.0, "orig_kind": "cut", "start_sec": 10.5, "end_sec": 10.5, "kind": "cut"},
+            {"transition_id": None, "start_sec": 30.0, "end_sec": 30.0, "kind": "cut"}])
 
     def test_create_start_and_finish(self):
         r = self.client.post("/games", {"video": "game_1080.mp4", "title": "테스트", "language": "ko"},
                              content_type="application/json")
         self.assertEqual(r.status_code, 201)
-        v = GameVideo.objects.get(work_name="game_1080")
+        v = Video.objects.get(work_name="game_1080")
         self.assertEqual((v.title, v.video_name, v.analyze_status), ("테스트", "game_1080.mp4", "running"))
         args = self.mocks[1].call_args.args
         self.assertEqual((args[1], args[2]), ("game_1080.mp4", ["preprocess", "segments", "roi_ocr", "asr", "timeline", "context", "shorts"]))
@@ -80,40 +94,83 @@ class GameJobTest(TestCase):
         r = self.client.post(f"/games/{v.id}/analyze", {"stages": ["asr"]}, content_type="application/json")
         self.assertEqual(r.status_code, 409)
 
-        with mock.patch("api.games.analyzer.get_job", return_value={"status": "running", "current_stage": "asr",
+        with mock.patch("domain.common.games.analyzer.get_job", return_value={"status": "running", "current_stage": "asr",
                                                                   "stages": ["asr"], "elapsed_sec": 3.0}):
             d = self.client.get(f"/games/{v.id}").json()
         self.assertEqual((d["analyze_status"], d["progress"]["current_stage"]), ("running", "asr"))
 
-        with mock.patch("api.games.analyzer.get_job", return_value={"status": "succeeded"}):
+        with mock.patch("domain.common.games.analyzer.get_job", return_value={"status": "succeeded"}):
             d = self.client.get(f"/games/{v.id}").json()
         self.assertEqual((d["analyze_status"], d["duration_sec"], d["error"]), ("done", 60.0, None))
 
     def test_failed_and_analyzer_restart(self):
-        v = GameVideo.objects.create(title="t", work_name="game_1080", video_name="game_1080.mp4",
+        v = Video.objects.create(title="t", work_name="game_1080", video_name="game_1080.mp4",
                                      analyze_status="running", job_id="j1")
-        with mock.patch("api.games.analyzer.get_job", return_value={"status": "failed", "error": "오디오 트랙이 없어"}):
+        with mock.patch("domain.common.games.analyzer.get_job", return_value={"status": "failed", "error": "오디오 트랙이 없어"}):
             d = self.client.get(f"/games/{v.id}").json()
         self.assertEqual((d["analyze_status"], d["error"]), ("failed", "오디오 트랙이 없어"))
 
-        GameVideo.objects.filter(pk=v.pk).update(analyze_status="running")
-        with mock.patch("api.games.analyzer.get_job", side_effect=ApiError("작업을 찾을 수 없습니다", 404)):
+        Video.objects.filter(pk=v.pk).update(analyze_status="running")
+        with mock.patch("domain.common.games.analyzer.get_job", side_effect=ApiError("작업을 찾을 수 없습니다", 404)):
             d = self.client.get(f"/games/{v.id}").json()
         self.assertEqual(d["analyze_status"], "failed")
         self.assertIn("다시 시작", d["error"])
 
     def test_analyze_stages(self):
-        v = GameVideo.objects.create(title="t", work_name="game_1080", analyze_status="done")
+        v = Video.objects.create(title="t", work_name="game_1080", analyze_status="done")
         r = self.client.post(f"/games/{v.id}/analyze", {"stages": ["timeline"]}, content_type="application/json")
         self.assertEqual(r.status_code, 202)
         self.assertEqual(self.mocks[1].call_args.args[2], ["timeline"])
-        self.assertEqual(GameVideo.objects.get(pk=v.pk).video_name, "game_1080.mp4")  # work_name 으로 찾음
-        GameVideo.objects.filter(pk=v.pk).update(analyze_status="done")
+        self.assertEqual(Video.objects.get(pk=v.pk).video_name, "game_1080.mp4")  # work_name 으로 찾음
+        Video.objects.filter(pk=v.pk).update(analyze_status="done")
         bad = self.client.post(f"/games/{v.id}/analyze", {"stages": ["translate"]}, content_type="application/json")
         self.assertEqual(bad.status_code, 400)  # 번역은 실행하지 않는다
         self.assertEqual(self.client.get(f"/games/{v.id}/estimate").status_code, 404)
 
     def test_source_for_missing(self):
-        v = GameVideo.objects.create(title="t", work_name="없는영상")
+        v = Video.objects.create(title="t", work_name="없는영상")
         with self.assertRaises(ApiError):
             jobs.source_for(v)
+
+
+class GenreJobTest(TestCase):
+    """장르별 기본 단계·다시 올리기·받아쓰기 사전 (코드 리뷰 1·2·3·6번)."""
+
+    setUp = GameJobTest.setUp
+
+    def post(self, **body):
+        return self.client.post("/games", {"video": "game_1080.mp4", **body}, content_type="application/json")
+
+    def test_drama_defaults_and_keeps_genre(self):
+        start = self.mocks[1]
+        r = self.post(genre="drama", episode=1, tmdb_query="작품")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(start.call_args.args[2], ["preprocess", "asr"])
+        self.assertNotIn("terms_extra", (start.call_args.args[3] or {}).get("asr", {}))  # LoL 사전 안 넘김
+        v = Video.objects.get()
+        v.analyze_status = "done"
+        v.save()
+        self.client.post(f"/games/{v.id}/analyze", {}, content_type="application/json")
+        self.assertEqual(start.call_args.args[2], ["preprocess", "asr"])  # 다시 실행도 드라마 단계
+        v.refresh_from_db()
+        v.analyze_status = "done"
+        v.save()
+        self.post()  # genre 없이 다시 올림 → 드라마 그대로
+        v.refresh_from_db()
+        self.assertEqual((v.genre, v.drama.episode, v.drama.tmdb_query), ("drama", 1, "작품"))
+
+    def test_bad_drama_fields(self):
+        for body in ({"episode": -1}, {"episode": 1.5}, {"tmdb_query": 123}, {"tmdb_query": "x" * 201}):
+            self.assertEqual(self.post(genre="drama", **body).status_code, 400, body)
+
+    def test_lol_to_drama_drops_match(self):
+        from domain.esport.models import LolGame
+        self.post(match=32706, set=2)
+        v = Video.objects.get()
+        LolGame.objects.filter(video=v).update(header={"teams": {"blue": {"name": "T1"}, "red": {"name": "BLG"}},
+                                                         "match": {"opgg_id": 32706}})
+        Video.objects.filter(pk=v.pk).update(analyze_status="done")
+        d = self.post(genre="drama").json()
+        self.assertEqual((d["teams"], d["match"]), (None, None))
+        self.assertFalse(LolGame.objects.filter(video=v).exists())
+        self.assertIn("characters", [s["stage"] for s in d["stages"]])  # 드라마에만 보이는 단계

@@ -42,7 +42,9 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'drf_spectacular',
-    'matches',
+    'domain.common',
+    'domain.esport',
+    'domain.drama',
     'skills',
 ]
 
@@ -143,7 +145,7 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [],
     'DEFAULT_PERMISSION_CLASSES': [],
     'UNAUTHENTICATED_USER': None,
-    'EXCEPTION_HANDLER': 'api.exceptions.handler',  # 에러는 {"error": "메시지"}
+    'EXCEPTION_HANDLER': 'core.exceptions.handler',  # 에러는 {"error": "메시지"}
 }
 
 SPECTACULAR_SETTINGS = {
@@ -171,3 +173,8 @@ MAIN_URL = os.environ.get("MAIN_URL", "http://localhost:8001")
 # 브라우저가 analyzer 에 닿는 주소 (원본 영상 재생 video_url). compose 안 주소(MAIN_URL)와 다르다
 MAIN_PUBLIC_URL = os.environ.get("MAIN_PUBLIC_URL", "http://localhost:8001")
 API_URL = os.environ.get("API_URL", "http://localhost:8002")
+
+# TMDB (드라마 출연진·배우 사진). v4 읽기 토큰 또는 v3 키 중 하나
+TMDB_TOKEN = os.environ.get("TMDB_ACCESS_TOKEN", "")
+TMDB_LANGUAGE = os.environ.get("TMDB_LANGUAGE", "ko-KR")
+TMDB_API_KEY = os.environ.get("TMDB_API_KEY", "")
