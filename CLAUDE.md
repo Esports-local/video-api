@@ -24,7 +24,7 @@
     - `lck/`: 팀·선수 한국어 이름 (`teams_ko.py`, `players_ko.py`) · `worlds/`: 월즈용 (비어 있음)
     - `domain/esport/models.py`: `LolGame`(Video 1:1, `video.lol`: opgg_match·set_number·header, `LolGame.of(v)`로 읽기) · `Player`(테이블 `matches_player` 그대로)
     - 남은 결합: 공통 `games/jobs.py`·`lines`·`shorts.py`·`outputs.py` 가 `LolGame`·`lck.teams_ko`·`lol.screen` 을 import
-  - `domain/drama/`: 드라마. `DramaEpisode`(Video 1:1, `video.drama`: episode·tmdb_query·tmdb) · `Cast`(TMDB 출연진) · `Face`(영상 얼굴 → 배우), 23·24번 `/games/{id}/characters`, `tmdb.py`(1초에 한 번)
+  - `domain/drama/`: 드라마. `DramaEpisode`(Video 1:1, `video.drama`: episode·tmdb_query·tmdb) · `Cast`(TMDB 출연진) · `Face`(영상 얼굴 → 배우, 썸네일은 analyzer 가 준 data URI), 23·24번 `/games/{id}/characters`, `tmdb.py`(1초에 한 번), `cast.py`(출연진 찾기 `load_cast`, analyzer characters 단계에 배우 사진을 넘기는 `job_cast`: `jobs.start` 가 부름, TMDB 를 못 쓰면 빈 목록). 상태는 score(배우 사진 코사인) 0.45 이상 자동 · 0.3 이상 확인 필요. characters 결과가 바뀌면(다시 분석) `outputs.save_video` 가 Face 를 지우고 새로 만든다 (사람이 고친 것도 초기화). LoL 이 아닌 장르의 segments 는 `layout: null`(장면 나누기만, `jobs.start`)
   - `skills/`: 스킬 평가 앱 + `views.py`·`urls.py`
 - (아래는 예전 경로 기준 설명: `api/games` → `domain/common/games`, `matches/` → `domain/common/`) ui 에 주는 엔드포인트. 엔드포인트마다 폴더 하나 (`views.py` + 그 엔드포인트만 쓰는 파일). 앱(`matches`)과 관리 명령은 `api`를 import 하지 않는다
   - 공통: `views.py`(`/health`), `exceptions.py`(에러 형식 `{"error": "메시지"}`, `get_or_404`)
