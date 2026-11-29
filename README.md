@@ -22,23 +22,26 @@ ui → api → analyzer 순서로만 부른다. 세 레포를 같이 띄우는 `
 ## 엔드포인트 묶음
 | 묶음 | 경로 | 코드 |
 |---|---|---|
-| 세트 영상 · 분석 | `/games`, `/games/{id}`, `/analyze`, `/cancel`, `/sources`, `/screen`, `/lines`, `/analysis` | `api/games/` |
-| 사람 검수 | 대사 `/lines/{line_id}/review`, 장면 전환 `/cuts/reviews`, `/cuts/{transition_id}/review` | `api/games/` |
-| 이벤트 · 숏폼 | `/games/{id}/events`, `/games/{id}/shorts`, `/shorts/{id}`, `/shorts/query` | `api/shorts/` |
-| 스킬 평가 (경기와 무관) | `/skills/...` dev-workflow 의 `esports-dev` 스킬 사용 기록·선택 평가 | `api/skills/` |
-| 공통 | `GET /health` (db·저장소), 에러는 `{"error": "메시지"}` | `api/views.py`, `api/exceptions.py` |
+| 영상 · 분석 (장르 공통) | `/games`, `/games/{id}`, `/analyze`, `/cancel`, `/sources`, `/lines`, `/analysis` | `domain/common/games/` |
+| 사람 검수 | 대사 `/lines/{line_id}/review`, 장면 전환 `/cuts/reviews` · `/cuts/{transition_id}/review`(통과·불통 + 수정) · `/cuts`(추가) · `/cuts/added/{id}/remove`. 고친 컷은 `/analyze`로 context 를 돌릴 때 analyzer 에 넘어가 장면 구간에 반영 | `domain/common/games/` |
+| LoL 화면 · 이벤트 · 추천 장면 | `/games/{id}/screen`, `/games/{id}/events` | `domain/esport/lol/` |
+| 드라마 등장인물 | `/games/{id}/characters`, `/games/{id}/characters/{face_id}` | `domain/drama/` |
+| 스킬 평가 (경기와 무관) | `/skills/...` dev-workflow 의 `esports-dev` 스킬 사용 기록·선택 평가 | `skills/` |
+| 공통 | `GET /health` (db·저장소), 에러는 `{"error": "메시지"}` | `core/` |
 
 GET · POST 만 쓴다 (지우기·고치기도 POST).
 
 ## 구조
 | 폴더 | 내용 |
 |---|---|
-| `api/<묶음>/` | 엔드포인트. `views.py` + 그 엔드포인트만 쓰는 파일 (`games/analyzer.py` analyzer 호출, `games/jobs.py` 작업 시작·상태, `shorts/shorts.py` 이벤트 → 구간·렌더 맡기기·업로드) |
-| `matches/` | LoL 모델: GameVideo(세트 영상 + analyzer 결과 JSON) · Short(숏폼) · Player(선수 한국어 이름) · LineReview · CutReview, `outputs.py`(결과 폴더 저장), 관리 명령 |
-| `skills/` | 스킬 사용·평가 모델 |
+| `core/` | `/health`, 에러 형식 |
+| `domain/common/` | 장르 공통: Video(영상 + analyzer 결과 JSON) · LineReview · CutReview · CutAdded, `games/`(엔드포인트·analyzer 호출·작업), `outputs.py` (Django 앱 이름은 `matches`) |
+| `domain/esport/` | LoL: LolGame(경기·세트·header) · Player(선수 한국어 이름), `lol/`(화면·이벤트 엔드포인트), `lol/lck/` · `lol/worlds/`(리그별 이름), 관리 명령 `import_outputs`·`sync_players` |
+| `domain/drama/` | 드라마: DramaEpisode(회차·TMDB) · Cast · Face, 등장인물 엔드포인트, `tmdb.py` |
+| `skills/` | 스킬 사용·평가 모델·엔드포인트 |
 | `config/` | 설정, `urls.py`, `storage.py`(MinIO/S3) |
 
-앱(`matches`, `skills`)과 관리 명령은 `api`를 import 하지 않는다. 검수는 analyzer 결과와 따로 저장해 분석을 다시 돌려도 남는다.
+숏폼(Short, `/shorts`)은 11-29 삭제. 검수는 analyzer 결과와 따로 저장해 분석을 다시 돌려도 남는다.
 
 ## 실행
 ```
