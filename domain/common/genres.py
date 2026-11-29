@@ -22,9 +22,9 @@ class Genre:
 _LOL_RUN = ("header", "preprocess", "segments", "roi_ocr", "asr", "timeline", "context", "shorts")  # header 는 경기·세트가 있을 때만
 
 LOL = Genre("lol", stages=(*_LOL_RUN, "evaluate"), runnable=_LOL_RUN, default=_LOL_RUN)
-# characters(등장인물 얼굴)는 analyzer 단계가 생기면 runnable·default 에 넣는다. 지금은 결과가 있으면 보여 주기만
-DRAMA = Genre("drama", stages=("preprocess", "asr", "characters"), runnable=("preprocess", "asr"),
-              default=("preprocess", "asr"))
+# segments 는 장면 나누기만 (화면 종류 규칙은 LoL 레이아웃이라 안 씀, jobs.start), characters 는 segments 구간에서 얼굴을 찾는다
+_DRAMA_RUN = ("preprocess", "segments", "asr", "characters")
+DRAMA = Genre("drama", stages=_DRAMA_RUN, runnable=_DRAMA_RUN, default=_DRAMA_RUN)
 VARIETY = Genre("variety", stages=("preprocess", "asr"), runnable=("preprocess", "asr"), default=("preprocess", "asr"))
 
 GENRES: dict[str, Genre] = {g.key: g for g in (LOL, DRAMA, VARIETY)}

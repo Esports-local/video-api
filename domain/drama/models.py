@@ -44,7 +44,7 @@ class Face(models.Model):
 
     game = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="faces")
     face_id = models.CharField(max_length=20)
-    thumb_url = models.CharField(max_length=500, blank=True)
+    thumb_url = models.TextField(blank=True)  # analyzer 가 준 대표 얼굴 (data:image/jpeg;base64, 파일 서버 없음)
     scene_count = models.PositiveIntegerField(default=0)
     cast = models.ForeignKey(Cast, null=True, blank=True, on_delete=models.SET_NULL)
     score = models.FloatField(null=True, blank=True)  # analyzer 가 준 닮은 정도 0~1

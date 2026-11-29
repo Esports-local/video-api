@@ -1,15 +1,15 @@
 """드라마 등장인물: 영상 속 얼굴(analyzer characters 단계) ↔ TMDB 출연진."""
-from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.exceptions import ApiError, get_or_404
 from domain.common.models import Video
-from domain.drama import tmdb
-from domain.drama.models import Cast, DramaEpisode, Face, FaceState
+from domain.drama.cast import load_cast
+from domain.drama.models import Cast, Face, FaceState
 
-AUTO_SCORE, CHECK_SCORE = 0.6, 0.4  # 이 이상이면 자동으로 맞춤 / 확인 필요
+# score 는 analyzer 가 준 배우 사진 ↔ 얼굴 코사인 유사도 (ArcFace, 같은 사람이면 보통 0.3~0.6, 다른 사람은 0.2 아래)
+AUTO_SCORE, CHECK_SCORE = 0.45, 0.3  # 이 이상이면 자동으로 맞춤 / 확인 필요
 
 
 def _state(person, score) -> str:
@@ -18,25 +18,6 @@ def _state(person, score) -> str:
     if score is None or score >= AUTO_SCORE:
         return FaceState.AUTO
     return FaceState.CHECK if score >= CHECK_SCORE else FaceState.NONE
-
-
-def _load_cast(v: Video) -> dict | None:
-    """tmdb_query 로 TMDB 출연진을 찾아 저장. DramaEpisode.tmdb 에 찾은 검색어(query)를 같이 둬서
-    같은 검색어면 다시 부르지 않고 (못 찾았거나 출연진이 없어도), 검색어가 바뀌면 출연진·얼굴 매칭을 새로 만든다."""
-    ep = DramaEpisode.of(v)
-    if not ep.tmdb_query:
-        return None
-    if ep.tmdb.get("query") == ep.tmdb_query:
-        return ep.tmdb if ep.tmdb.get("id") else None
-    show = tmdb.find_show(ep.tmdb_query)
-    people = tmdb.cast_of(show["id"]) if show else []
-    with transaction.atomic():
-        Face.objects.filter(game=v).delete()  # 예전 출연진 기준 매칭은 버리고 analyzer 결과에서 다시 넣는다
-        Cast.objects.filter(game=v).delete()
-        Cast.objects.bulk_create([Cast(game=v, **p) for p in people], ignore_conflicts=True)
-        ep.tmdb = {**(show or {}), "query": ep.tmdb_query}
-        ep.save()
-    return ep.tmdb if show else None
 
 
 def _load_faces(v: Video):
@@ -69,7 +50,7 @@ def _drama(pk: int) -> Video:
 @api_view(["GET"])
 def game_characters(request, pk: int):
     v = _drama(pk)
-    show = _load_cast(v)
+    show = load_cast(v)
     _load_faces(v)
     return Response({
         "tmdb": show, "cast": [_cast(c) for c in v.cast.all()],

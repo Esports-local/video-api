@@ -29,6 +29,9 @@ def save_video(work: Path, work_name: str, title: str, lang: str, lol: dict | No
     results = {s: d for s in STAGES if (d := _read(work / f"{s}.json")) is not None}
     pre = (results.get("preprocess") or {}).get("result") or {}
     header = (results.get("header") or {}).get("result") or {}
+    old = Video.objects.filter(work_name=work_name).first()
+    if old and old.results.get("characters") != results.get("characters") and hasattr(old, "faces"):
+        old.faces.all().delete()  # 등장인물을 다시 분석했으면 얼굴 매칭(F1… 사람이 고친 것 포함)을 새 결과로 다시 만든다
     lol = dict(lol or {})
     if header and not header.get("error"):
         lol["header"] = header

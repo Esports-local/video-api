@@ -141,17 +141,22 @@ class GenreJobTest(TestCase):
     def post(self, **body):
         return self.client.post("/games", {"video": "game_1080.mp4", **body}, content_type="application/json")
 
-    def test_drama_defaults_and_keeps_genre(self):
+    @mock.patch("domain.drama.cast.job_cast", return_value=[{"tmdb_person_id": 1, "photo_url": "http://img/1.jpg"}])
+    def test_drama_defaults_and_keeps_genre(self, _):
         start = self.mocks[1]
         r = self.post(genre="drama", episode=1, tmdb_query="작품")
         self.assertEqual(r.status_code, 201)
-        self.assertEqual(start.call_args.args[2], ["preprocess", "asr"])
+        drama_stages = ["preprocess", "segments", "asr", "characters"]
+        self.assertEqual(start.call_args.args[2], drama_stages)
+        params = start.call_args.args[3]
+        self.assertIsNone(params["segments"]["layout"])  # LoL 화면 종류 규칙 안 씀
+        self.assertEqual(params["characters"]["cast"][0]["tmdb_person_id"], 1)
         self.assertNotIn("terms_extra", (start.call_args.args[3] or {}).get("asr", {}))  # LoL 사전 안 넘김
         v = Video.objects.get()
         v.analyze_status = "done"
         v.save()
         self.client.post(f"/games/{v.id}/analyze", {}, content_type="application/json")
-        self.assertEqual(start.call_args.args[2], ["preprocess", "asr"])  # 다시 실행도 드라마 단계
+        self.assertEqual(start.call_args.args[2], drama_stages)  # 다시 실행도 드라마 단계
         v.refresh_from_db()
         v.analyze_status = "done"
         v.save()
