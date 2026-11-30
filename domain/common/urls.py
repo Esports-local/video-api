@@ -1,6 +1,7 @@
-"""장르와 상관없는 영상 엔드포인트: 영상 등록·분석, 대사·컷 검수"""
+"""장르와 상관없는 영상 엔드포인트: 영상 등록·분석, 대사·컷 검수, 숏폼"""
 from django.urls import path
 
+from domain.common import shorts_views as shorts
 from domain.common.games import views as games
 
 urlpatterns = [
@@ -17,4 +18,7 @@ urlpatterns = [
     path("games/<int:pk>/cuts/<int:transition_id>/review", games.game_cut_review),         # POST 장면 전환 검수·수정 저장 (20번)
     path("games/<int:pk>/cuts", games.game_cut_add),                                       # POST 놓친 장면 전환 추가 (21번)
     path("games/<int:pk>/cuts/added/<int:added_id>/remove", games.game_cut_added_remove),  # POST 추가한 장면 전환 지우기 (22번)
+    path("games/<int:pk>/shorts", shorts.game_shorts),                                     # GET 숏폼 목록 (16번) · POST 숏폼 만들기 (15번)
+    path("games/<int:pk>/shorts/query", shorts.game_shorts_query),                         # POST 모음 요청 글 → 조건, LoL (18번)
+    path("shorts/<int:pk>", shorts.short_detail),                                          # GET 숏폼 상태와 결과 (17번)
 ]

@@ -2,6 +2,7 @@
 
 - Video: 영상 하나 (LoL 세트·드라마 회차). analyzer 결과(analyzer.json)를 통째로 저장
 - LineReview: 대사 원문 사람 검수 · CutReview / CutAdded: 장면 전환 검수·추가
+- Short: 세로 숏폼 (렌더는 analyzer, 12-01 다시 살림: LoL · 드라마)
 장르별 정보는 도메인 모델이 Video 와 1:1 로 붙는다: LoL 은 esport.LolGame(경기·세트·header), 드라마는 drama.DramaEpisode(회차·TMDB)
 """
 
@@ -108,3 +109,39 @@ class CutAdded(models.Model):
 
     class Meta:
         ordering = ["video_id", "start_sec"]
+
+
+class ShortStatus(models.TextChoices):
+    QUEUED = "queued"
+    RENDERING = "rendering"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class Short(models.Model):
+    """세로(9:16) 숏폼 하나 (스펙 15~17번). 렌더는 analyzer 가 하고, 끝나면 mp4 를 저장소(shorts/<key>.mp4)에 올린다.
+
+    key 는 입력(analyzer.json 버전, 구간, 제목, 화면 구성, 영상 위 글자)의 해시라 같은 요청은 같은 행을 쓴다 (다시 렌더하지 않음).
+    11-29 에 지웠다가 12-01 에 다시 만들었다 (테이블 이름은 예전과 같은 matches_short).
+    """
+
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="shorts")
+    key = models.CharField(max_length=64, unique=True)
+    event_ids = models.JSONField(default=list)               # LoL 이벤트 번호 (드라마는 빈 목록)
+    segments = models.JSONField(default=list)                # [{start_sec, end_sec}] 원본 기준, 합친 뒤
+    title = models.CharField(max_length=200, blank=True)
+    layout = models.CharField(max_length=10, default="lol")  # 렌더 화면 구성 lol · drama
+    status = models.CharField(max_length=10, choices=ShortStatus.choices, default=ShortStatus.QUEUED)
+    storage_key = models.CharField(max_length=300, blank=True)  # shorts/<key>.mp4 (done 일 때)
+    render_sec = models.FloatField(null=True, blank=True)
+    bgm = models.JSONField(default=dict, blank=True)  # 깐 BGM {title, source, license, attribution} (analyzer 렌더 기록)
+    attempts = models.PositiveIntegerField(default=0)
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.video.work_name} {self.key} ({self.status})"

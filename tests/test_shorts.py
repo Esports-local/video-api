@@ -1,0 +1,151 @@
+"""숏폼 엔드포인트 (스펙 15~18번, 12-01 다시 살림). analyzer·저장소 호출은 바꿔 끼운다."""
+
+from unittest import mock
+
+from django.core.cache import cache
+from django.test import TestCase
+
+from core.exceptions import ApiError
+from domain.common import shorts as sh
+from domain.common.models import LineReview, Short, Video
+from tests import bundles
+
+EVENTS = [
+    {"id": 1, "type": "kill", "team": "blue", "team_name": "T1", "start_sec": 100.0, "end_sec": 100.0, "game_time": "03:23",
+     "players": {"killer": ["Doran"], "victims": ["Bin"]}},
+    {"id": 2, "type": "kill", "team": "red", "team_name": "BLG", "start_sec": 105.0, "end_sec": 105.0, "game_time": "03:30",
+     "players": {"killer": ["Xun"], "victims": ["Doran"]}},
+]
+MATCH = {"match": {"year": 2026, "league": "LCK", "name": "Grand final: GEN vs HLE", "set": 1}}
+PLAYERS = {"red_jungle": {"team": "HLE", "name": "Kanavi", "champion": "나피리"}}
+
+
+def state(key, status="queued", **kw):
+    return {"key": key, "work_name": "t", "status": status, "output": None, "render_sec": None, "error": None, **kw}
+
+
+def fake_create(key, *a):
+    return state(key)
+
+
+@mock.patch("domain.common.shorts.jobs.source_for", return_value="t.mp4")
+class LolShortsTest(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.v = Video.objects.create(title="세트", work_name="t", duration=200.0, analyze_status="done",
+                                     results={**bundles.lol(timeline_events=EVENTS, context=MATCH, players=PLAYERS),
+                                              "created_at": "2026-12-01T00:00:00+00:00"})
+
+    def post(self, body):
+        return self.client.post(f"/games/{self.v.id}/shorts", body, content_type="application/json")
+
+    def test_events_merge_and_reuse(self, _src):
+        with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=fake_create) as cs:
+            res = self.post({"event_ids": [2, 1]})
+            self.assertEqual(res.status_code, 201)
+            body = res.json()
+            self.assertEqual(body["segments"], [{"start_sec": 94.0, "end_sec": 109.0}])  # 겹친 두 구간을 합침
+            self.assertEqual((body["status"], body["attempts"], body["duration_sec"], body["layout"]), ("queued", 1, 15.0, "lol"))
+            key, video, segments, title, title_lines, captions, layout = cs.call_args.args
+            self.assertEqual((video, title, title_lines, captions, layout),
+                             ("t.mp4", "킬 2", ["2026 LCK 결승 1세트", "킬 2"], [], "lol"))  # LoL 설명 자막은 꺼 둠
+            again = self.post({"event_ids": [1, 2]})
+        self.assertEqual((again.status_code, again.json()["id"], cs.call_count), (200, body["id"], 1))  # 같은 요청은 다시 안 맡김
+
+    def test_segments_and_bad_requests(self, _src):
+        with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=fake_create):
+            res = self.post({"segments": [{"start_sec": 50, "end_sec": 60}, {"start_sec": 40, "end_sec": 55}], "title": "모음"})
+        self.assertEqual((res.status_code, res.json()["segments"]), (201, [{"start_sec": 40.0, "end_sec": 60.0}]))
+        for body, msg in [({}, "event_ids"), ({"event_ids": [99]}, "없는 이벤트"), ({"event_ids": [1], "pre_sec": 30}, "pre_sec"),
+                          ({"segments": []}, "segments"), ({"segments": [{"start_sec": 10, "end_sec": 5}]}, "segments"),
+                          ({"segments": [{"start_sec": 0, "end_sec": 5000}]}, "영상 길이"),
+                          ({"segments": [{"start_sec": 0, "end_sec": 5}], "title": 3}, "title")]:
+            r = self.post(body)
+            self.assertEqual(r.status_code, 400, body)
+            self.assertIn(msg, r.json()["error"])
+        self.assertEqual(self.client.get("/shorts/999").status_code, 404)
+
+    def test_refresh_done_uploads_and_list(self, _src):
+        with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=fake_create):
+            sid = self.post({"event_ids": [1]}).json()["id"]
+        short = Short.objects.get(pk=sid)
+        done = state(short.key, "succeeded", output=f"t/shorts/{short.key}.mp4", render_sec=2.8, bgm={"title": "곡"})
+        with mock.patch("domain.common.shorts.analyzer.get_short", return_value=done), \
+                mock.patch("domain.common.shorts.storage.upload_file") as up:
+            body = self.client.get(f"/shorts/{sid}").json()
+        self.assertEqual((body["status"], body["render_sec"], body["bgm"]["title"]), ("done", 2.8, "곡"))
+        self.assertTrue(body["video_url"].endswith(f"/shorts/{short.key}.mp4"))
+        self.assertEqual(up.call_args.args[1], f"shorts/{short.key}.mp4")
+        self.assertEqual(self.client.get(f"/games/{self.v.id}/shorts").json()["shorts"][0]["id"], sid)
+
+    def test_analyzer_restart_and_failed_retry(self, _src):
+        with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=fake_create) as cs:
+            sid = self.post({"event_ids": [1]}).json()["id"]
+            with mock.patch("domain.common.shorts.analyzer.get_short", side_effect=ApiError("없음", 404)):
+                body = self.client.get(f"/shorts/{sid}").json()  # analyzer 가 기록을 잃음 → 다시 맡김
+            self.assertEqual((body["status"], body["attempts"], cs.call_count), ("queued", 2, 2))
+            key = Short.objects.get(pk=sid).key
+            with mock.patch("domain.common.shorts.analyzer.get_short", return_value=state(key, "failed", error="ffmpeg 실패")):
+                self.assertEqual(self.client.get(f"/shorts/{sid}").json()["error"], "ffmpeg 실패")
+            retry = self.post({"event_ids": [1]})  # 실패한 숏폼은 같은 요청으로 다시 렌더
+        self.assertEqual((retry.status_code, retry.json()["attempts"], cs.call_count), (200, 3, 3))
+
+    def test_analyzer_down_marks_failed(self, _src):
+        with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=ApiError("analyzer 에 연결하지 못했습니다", 502)):
+            self.assertEqual(self.post({"event_ids": [1]}).status_code, 502)
+        self.assertEqual(Short.objects.get().status, "failed")
+
+    def test_query(self, _src):
+        cache.clear()
+        res = {"filter": {"killer": "red_jungle"}, "title": "카나비 킬 모음", "note": None, "error": None}
+        post = lambda body: self.client.post(f"/games/{self.v.id}/shorts/query", body, content_type="application/json")
+        with mock.patch("domain.common.shorts.analyzer.parse_query", return_value=res) as pq:
+            self.assertEqual(post({"text": "카나비 킬 모음"}).json(), {"text": "카나비 킬 모음", **res})
+            post({"text": "카나비 킬 모음"})
+        self.assertEqual(pq.call_count, 1)  # 같은 글은 저장해 둔 결과
+        self.assertEqual(pq.call_args.args[1], {"red_jungle": "HLE Kanavi (나피리)"})  # 선수 목록은 analyzer.json header.players
+        with mock.patch("domain.common.shorts.analyzer.parse_query", side_effect=ApiError("연결 실패", 502)):
+            self.assertEqual(post({"text": "아무거나"}).json()["error"], "연결 실패")
+        for bad in ({}, {"text": ""}, {"text": "가" * 201}):
+            self.assertEqual(post(bad).status_code, 400, bad)
+
+    def test_key_changes_with_analysis(self, _src):
+        segs = [{"start_sec": 1.0, "end_sec": 2.0}]
+        ov = sh.overlay(self.v, segs, "t")
+        a = sh.make_key(self.v, segs, "t", [], ov)
+        self.v.results = {**self.v.results, "created_at": "2026-12-02T00:00:00+00:00"}  # 분석을 다시 돌림
+        self.assertNotEqual(a, sh.make_key(self.v, segs, "t", [], ov))
+
+
+LINES = [{"id": 1, "start_sec": 10.0, "end_sec": 13.0, "language": "ko", "text": "그게 무슨 말이에요 정말 모르는 일이라고 몇 번을 말해야 알아듣겠어요"},
+         {"id": 2, "start_sec": 14.0, "end_sec": 15.0, "language": "ja", "text": "はじめまして"},
+         {"id": 3, "start_sec": 16.0, "end_sec": 17.0, "language": "ko", "text": "가경아"},
+         {"id": 4, "start_sec": 80.0, "end_sec": 81.0, "language": "ko", "text": "구간 밖"}]
+
+
+@mock.patch("domain.common.shorts.jobs.source_for", return_value="d.mp4")
+class DramaShortsTest(TestCase):
+    def setUp(self):
+        self.v = Video.objects.create(title="드라마", work_name="d", genre="drama", duration=100.0, analyze_status="done",
+                                      results=bundles.drama(lines=LINES, show={"name": "100일의 거짓말", "episode": 1, "tmdb_id": 9}))
+
+    def test_layout_title_and_korean_captions(self, _src):
+        LineReview.objects.create(video=self.v, line_id=3, asr_text="가경아", text="가경 씨")
+        with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=fake_create) as cs:
+            res = self.client.post(f"/games/{self.v.id}/shorts", {"segments": [{"start_sec": 9, "end_sec": 20}], "title": "첫 만남"},
+                                   content_type="application/json")
+        self.assertEqual((res.status_code, res.json()["layout"]), (201, "drama"))
+        _, video, _, _, title_lines, captions, layout = cs.call_args.args
+        self.assertEqual((video, title_lines, layout), ("d.mp4", ["100일의 거짓말 1화", "첫 만남"], "drama"))
+        self.assertEqual([c["lines"] for c in captions], [["그게 무슨 말이에요 정말 모르는", "일이라고 몇 번을 말해야…"],
+                                                          ["가경 씨"]])  # 일본어(원본에 자막 있음)·구간 밖은 빠짐, 고친 문장 먼저
+
+    def test_event_mode_and_query_are_lol_only(self, _src):
+        r = self.client.post(f"/games/{self.v.id}/shorts", {"event_ids": [1]}, content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+        q = self.client.post(f"/games/{self.v.id}/shorts/query", {"text": "가경 장면"}, content_type="application/json")
+        self.assertEqual(q.status_code, 400)
+
+    def test_wrap(self, _src):
+        self.assertEqual(sh.wrap("짧은 말"), ["짧은 말"])
+        self.assertEqual(sh.wrap("가" * 40), ["가" * 18, "가" * 17 + "…"])

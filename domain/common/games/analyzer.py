@@ -55,3 +55,22 @@ def cancel_job(job_id: str) -> dict:
 
 
 
+
+
+def create_short(key: str, video: str, segments: list[dict], title: str | None, title_lines: list[str] | None = None,
+                 captions: list[dict] | None = None, layout: str = "lol") -> dict:
+    """POST /shorts — 렌더를 줄에 세운다 (다른 렌더가 돌고 있어도 거절하지 않음). 같은 key·내용이면 기존 상태,
+    실패한 것이면 다시 줄을 세운다. layout 은 화면 구성 lol | drama.
+    응답 {key, status: queued|rendering|succeeded|failed, output, render_sec, error, bgm}"""
+    return _call("POST", "/shorts", json={"key": key, "video": video, "segments": segments, "title": title,
+                                         "title_lines": title_lines or [], "captions": captions or [], "layout": layout})
+
+
+def get_short(key: str) -> dict:
+    """GET /shorts/{key} — analyzer 를 다시 띄웠으면 404 (같은 내용으로 다시 보내면 됨)."""
+    return _call("GET", f"/shorts/{key}")
+
+
+def parse_query(text: str, players: dict[str, str]) -> dict:
+    """POST /shorts/query — 모음형 숏폼 요청 글 → 조건 (LLM, LoL). 응답 {filter, title, note, error}"""
+    return _call("POST", "/shorts/query", json={"text": text, "players": players}, timeout=60)

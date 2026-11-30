@@ -15,7 +15,7 @@
 분석과 외부 데이터(op.gg·Data Dragon) 가져오기는 analyzer 가 한다. api 는 op.gg 를 부르지 않는다. 지금은 analyzer 결과 폴더를 관리 명령으로 읽어 넣는다 (큐 + 워커 연동은 나중).
 
 ## 구조
-- 숏폼(Short 모델, 15~17·18번 `/games/{id}/shorts`·`/shorts/{id}`·`/shorts/query`)은 11-29 기능째 삭제했다. 14번 `/events`(이벤트·추천 장면)는 `domain/esport/lol/events.py`. 아래 설명의 숏폼 부분은 옛 기록
+- 숏폼(15~18번)은 11-29 에 지웠다가 12-01 에 다시 살렸다 (LoL · 드라마). 모델 `Short`(`domain/common/models.py`, 테이블 matches_short, `layout` lol·drama), 로직 `domain/common/shorts.py`, 엔드포인트 `domain/common/shorts_views.py`: 15번 `POST /games/{id}/shorts` {segments, title, event_ids}(두 장르) 또는 {event_ids, pre_sec, post_sec}(LoL), 16번 목록, 17번 `/shorts/{id}`(analyzer 상태 갱신, 끝나면 mp4 를 저장소 shorts/<key>.mp4), 18번 `/shorts/query`(LoL, header.players). 영상 위 글자: 제목 2줄(LoL "2026 LCK 결승 1세트" · 드라마 "작품 N화" + 숏폼 제목), 자막은 LoL 끔·드라마 구간 안 한국어 대사(사람이 고친 문장 먼저, `wrap` 18자 2줄). key = analyzer.json created_at·구간·제목·layout·`LAYOUT_VERSION`·영상 위 글자 해시. 14번 `/events`(이벤트·추천 장면)는 `domain/esport/lol/events.py`. 아래 `shorts/` 설명은 옛 기록 (자막·Player 사전 부분은 지금 없음)
 - 폴더 구조 (도메인별, 주소는 예전 그대로 `/games/...`)
   - `config/urls.py`: 도메인 `urls.py` 를 include 만 한다
   - `core/`: `exceptions.py`(에러 형식), `views.py`(`/health`)
