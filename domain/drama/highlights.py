@@ -11,9 +11,12 @@ def scenes(v: Video) -> list[dict]:
     """추천 장면 순위 순. 장면마다 나온 인물 {id, actor, role}.
 
     Raises:
-        ApiError: highlights 단계 결과가 없음 (404).
+        ApiError: highlights 단계 결과가 없음 (404), LLM 을 못 써서 실패함 (502, 이유 포함).
     """
     h = bundle.header(v.results)
+    failed = next((x.get("error") for x in h.get("stages_failed") or [] if x["stage"] == "highlights"), None)
+    if failed:
+        raise ApiError(f"추천 장면을 만들지 못했습니다: {failed}", 502)
     if not any(s["stage"] == "highlights" for s in h.get("stages") or []):
         raise ApiError("추천 장면 결과가 없습니다", 404)
     people = {c["id"]: {k: c.get(k) for k in ("id", "actor", "role")} for c in h.get("characters") or []}

@@ -133,3 +133,30 @@ class HighlightsTest(TestCase):
         v = Video.objects.create(title="d", work_name="d4", genre="drama", results=bundles.drama(lines=[]))
         r = self.client.get(f"/games/{v.id}/events")
         self.assertEqual((r.status_code, r.json()), (404, {"error": "추천 장면 결과가 없습니다"}))
+
+
+class FailedStageTest(TestCase):
+    """analyzer.json header.stages_failed: 2번 단계 상태 failed + 이유, 드라마 추천 장면은 이유를 담아 502."""
+
+    def test_failed_highlights(self):
+        v = Video.objects.create(title="d", work_name="d5", genre="drama",
+                                 results=bundles.drama(lines=[], failed={"highlights": "GEMINI_API_KEY 가 없어 LLM 을 부르지 않음"}))
+        st = {s["stage"]: s for s in self.client.get(f"/games/{v.id}").json()["stages"]}
+        self.assertEqual((st["highlights"]["status"], st["highlights"]["error"]), ("failed", "GEMINI_API_KEY 가 없어 LLM 을 부르지 않음"))
+        self.assertEqual(st["asr"]["status"], "done")
+        r = self.client.get(f"/games/{v.id}/events")
+        self.assertEqual(r.status_code, 502)
+        self.assertIn("GEMINI_API_KEY", r.json()["error"])
+
+
+class ImportGenreTest(TestCase):
+    """analyzer.json 으로 처음 저장하는 영상은 analyzer.json 장르를 따른다 (코드 리뷰: 드라마가 lol 로 저장되던 것)."""
+
+    def test_new_drama_video(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            v = save_video(write(tmp, show=SHOW, cast=CAST, characters=CHARS), "new_drama", "작품 1화", "ko")
+        self.assertEqual(v.genre, "drama")
+        self.assertEqual(Cast.objects.filter(game=v).count(), 2)
+        with tempfile.TemporaryDirectory() as tmp:  # 이미 있는 영상은 원래 장르 그대로
+            v2 = save_video(bundles.write(Path(tmp), bundles.lol()), "new_drama", "작품 1화", "ko")
+        self.assertEqual(v2.genre, "drama")

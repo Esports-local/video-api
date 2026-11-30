@@ -60,7 +60,7 @@ class GamesTest(TestCase):
 
     def test_analysis_and_errors(self):
         d = self.client.get(f"/games/{self.v.id}/analysis").json()  # analyzer.json 통째로
-        self.assertEqual((d["schema_version"], d["header"]["genre"]), ("2.1.0", "lol"))
+        self.assertEqual((d["schema_version"], d["header"]["genre"]), ("2.2.0", "lol"))
         empty = Video.objects.create(title="빈", work_name="e")
         r = self.client.get(f"/games/{empty.id}/analysis")
         self.assertEqual((r.status_code, r.json()), (404, {"error": "분석 결과가 없습니다"}))

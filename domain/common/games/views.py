@@ -66,11 +66,15 @@ def _match(v: Video):
 
 
 def _stages(v: Video):
-    logged = {x["stage"]: x for x in bundle.header(v.results).get("stages") or []}
+    h = bundle.header(v.results)
+    logged = {x["stage"]: x for x in h.get("stages") or []}
+    failed = {x["stage"]: x.get("error") for x in h.get("stages_failed") or []}
     out = []
     for s in genres.of(v.genre).stages:
         if s in logged:
             out.append({"stage": s, "status": "done", "elapsed_sec": logged[s].get("elapsed_sec")})
+        elif s in failed:  # 결과는 있지만 실패 (op.gg·TMDB·LLM 못 씀 등). 이유를 같이 준다
+            out.append({"stage": s, "status": "failed", "elapsed_sec": None, "error": failed[s]})
         else:
             out.append({"stage": s, "status": "pending", "elapsed_sec": None})
     return out

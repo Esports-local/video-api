@@ -42,9 +42,10 @@ def save_video(out: Path, work_name: str, title: str, lang: str, lol: dict | Non
         lol["header"] = h["context"]
     video, _ = Video.objects.update_or_create(
         work_name=work_name,
-        defaults={"title": title, "language": lang, "duration": bundle.duration(data),
+        defaults={"title": title, "language": lang, "genre": genre, "duration": bundle.duration(data),
                   "run_log": h.get("stages") or [], "results": data,
-                  "analyze_status": AnalyzeStatus.DONE if data else AnalyzeStatus.PENDING, **extra})
+                  "analyze_status": AnalyzeStatus.DONE if data else AnalyzeStatus.PENDING,
+                  **{k: v for k, v in extra.items() if k != "genre"}})  # 장르: 준 값 > 원래 장르 > analyzer.json 장르
     if lol:
         from domain.esport.models import LolGame  # LoL 경기 정보
         LolGame.objects.update_or_create(video=video, defaults=lol)

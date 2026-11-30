@@ -16,7 +16,7 @@ def _line(ln: dict) -> dict:
 
 
 def lol(*, lines=None, runs=None, transitions=None, shorts=None, timeline_events=None, players=None,
-        context=None, elapsed=None, duration=100.0, version="2.1.0") -> dict:
+        context=None, elapsed=None, duration=100.0, version="2.2.0", failed=None) -> dict:
     """LoL analyzer.json. 준 것에 맞춰 header.stages 를 채운다 (elapsed: {단계: 걸린 초})."""
     names = [s for s, given in (("header", context), ("segments", transitions), ("roi_ocr", runs), ("asr", lines),
                                 ("timeline", timeline_events), ("shorts", shorts)) if given is not None]
@@ -26,6 +26,7 @@ def lol(*, lines=None, runs=None, transitions=None, shorts=None, timeline_events
     return {"schema_version": version,
             "header": {"video_id": "t", "genre": "lol", "range": {"from_sec": 0.0, "to_sec": duration},
                        "context": context or {}, "players": players or {}, "stages": _stages(names, elapsed),
+                       "stages_failed": [{"stage": s, "error": e} for s, e in (failed or {}).items()],
                        "transitions": transitions or [],
                        "screen": {"layout": "x.json", "sample_fps": 2.0, "runs": runs} if runs is not None else {},
                        "shorts": shorts or {}, "timeline_events": timeline_events or []},
@@ -33,7 +34,7 @@ def lol(*, lines=None, runs=None, transitions=None, shorts=None, timeline_events
 
 
 def drama(*, lines=None, characters=None, show=None, cast=None, transitions=None, highlights=None, elapsed=None,
-          duration=100.0, version="3.2.0") -> dict:
+          duration=100.0, version="3.3.0", failed=None) -> dict:
     """드라마 analyzer.json. 대사는 컷 하나의 line 자식 (id "line-N")."""
     names = [s for s, given in (("header", show), ("segments", transitions), ("asr", lines),
                                 ("characters", characters), ("highlights", highlights)) if given is not None]
@@ -42,7 +43,8 @@ def drama(*, lines=None, characters=None, show=None, cast=None, transitions=None
     return {"schema_version": version,
             "header": {"video_id": "d", "genre": "drama", "range": {"from_sec": 0.0, "to_sec": duration},
                        "show": show or {}, "cast": cast or [], "characters": characters or [],
-                       "stages": _stages(names, elapsed), "transitions": transitions or [], "highlights": highlights or []},
+                       "stages": _stages(names, elapsed), "transitions": transitions or [], "highlights": highlights or [],
+                       "stages_failed": [{"stage": s, "error": e} for s, e in (failed or {}).items()]},
             "segments": [{"id": "cut-1", "type": "cut", "children": children,
                           "fields": {"from_sec": 0.0, "to_sec": duration, "transition_in": None, "characters": []}}]}
 
