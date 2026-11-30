@@ -1,6 +1,6 @@
-# esports-api — 백엔드 (Django + DRF)
+# video-api — 백엔드 (Django + DRF)
 
-> 프로젝트 전체 구성과 결정 사항은 **`../esports-analyzer/docs/PLAN.md`가 기준**이다.
+> 프로젝트 전체 구성과 결정 사항은 **`../video-analyzer/docs/PLAN.md`가 기준**이다.
 > **ui → api 스펙은 구글 스펙 시트 spec_sheet_lol이 기준** (링크는 PLAN.md 6장). 스펙과 다르게 구현해야 하면 먼저 사용자에게 확인한다. 스펙을 이 파일에 복사하지 않는다.
 > 드라마 스토리 예측 버전(작품·회차·예측)은 `drama` 브랜치에만 있다. main 은 도메인별 폴더 (모델 이름 `GameVideo` → `Video`) `domain/` (common · esport/lol · drama) 로 나눈다. (스킬 사용·평가용 `skills` 앱은 별개)
 
@@ -19,7 +19,7 @@
 - 폴더 구조 (도메인별, 주소는 예전 그대로 `/games/...`)
   - `config/urls.py`: 도메인 `urls.py` 를 include 만 한다
   - `core/`: `exceptions.py`(에러 형식), `views.py`(`/health`)
-  - `domain/common/`: 장르와 상관없는 영상 처리. Django 앱 이름은 예전 그대로 `label = "matches"`(테이블·마이그레이션 유지). 모델 `Video`(장르 공통 칸만, 테이블 `matches_gamevideo` 그대로)·LineReview·CutReview·CutAdded, `outputs.py`·`games/`(영상·분석·대사·컷)·`init_storage`. 장르 정의는 `genres.py` 한 곳(lol · drama, 예능은 11-30 뺐다. 장르마다 보이는 단계 `stages`·실행할 수 있는 단계 `runnable`·기본 단계 `default`). analyzer 에는 장르별 요청 `{genre, context}`로 맡긴다 (`games/jobs.py`: LoL `{match, set, terms_extra, cut_fixes}`(경기·세트를 모르면 header 뺌), 드라마 `{tmdb_query, episode}`(작품 이름을 모르면 header 뺌), 스펙은 `../esports-analyzer/api/jobs/schemas.py`): 2번 단계 목록, 8·9번 단계 검사(그 장르에서 못 돌리는 단계는 400), 결과 저장(`outputs.STAGES`)이 이것을 쓰고 ui 는 `GET /genres` 로 받는다. 다시 올릴 때 genre 를 안 주면 원래 장르, LoL 이 아닌 장르로 바꾸면 `LolGame` 을 지운다
+  - `domain/common/`: 장르와 상관없는 영상 처리. Django 앱 이름은 예전 그대로 `label = "matches"`(테이블·마이그레이션 유지). 모델 `Video`(장르 공통 칸만, 테이블 `matches_gamevideo` 그대로)·LineReview·CutReview·CutAdded, `outputs.py`·`games/`(영상·분석·대사·컷)·`init_storage`. 장르 정의는 `genres.py` 한 곳(lol · drama, 예능은 11-30 뺐다. 장르마다 보이는 단계 `stages`·실행할 수 있는 단계 `runnable`·기본 단계 `default`). analyzer 에는 장르별 요청 `{genre, context}`로 맡긴다 (`games/jobs.py`: LoL `{match, set, terms_extra, cut_fixes}`(경기·세트를 모르면 header 뺌), 드라마 `{tmdb_query, episode}`(작품 이름을 모르면 header 뺌), 스펙은 `../video-analyzer/api/jobs/schemas.py`): 2번 단계 목록, 8·9번 단계 검사(그 장르에서 못 돌리는 단계는 400), 결과 저장(`outputs.STAGES`)이 이것을 쓰고 ui 는 `GET /genres` 로 받는다. 다시 올릴 때 genre 를 안 주면 원래 장르, LoL 이 아닌 장르로 바꾸면 `LolGame` 을 지운다
   - `domain/esport/lol/`: LoL 중계 리그 공통 (`views.py` 3·14번: `/screen`, `/events`, `events.py` 이벤트·추천 장면, `screen.py`). 관리 명령 `import_outputs`·`sync_players` 는 `domain/esport/management/`
     - `lck/`: 팀·선수 한국어 이름 (`teams_ko.py`, `players_ko.py`) · `worlds/`: 월즈용 (비어 있음)
     - `domain/esport/models.py`: `LolGame`(Video 1:1, `video.lol`: opgg_match·set_number·header, `LolGame.of(v)`로 읽기) · `Player`(테이블 `matches_player` 그대로)
@@ -30,7 +30,7 @@
   - 공통: `views.py`(`/health`), `exceptions.py`(에러 형식 `{"error": "메시지"}`, `get_or_404`)
   - `games/` (LoL, `/games`, `/sources`): `views.py` 스펙 1~5번 조회(4번 `/lines`는 대사 + 화면 정보 + 검수, 번역 없음), 8~10·12번 `POST /games`(영상 등록 + 분석), `/analyze`(단계 다시 실행), `/cancel`, `GET /sources`, 13번 `POST /games/{id}/lines/{line_id}/review`(원문 검수), 19~22번 컷 검수·수정·추가(`cuts.py`). 번역(조건 A/B/C, 11번 `/estimate`)은 뺐다 (analyzer 코드도 지움). 6·7번 `/cases`는 evaluate 단계 후
   - `shorts/` (14~18번 `/games/{id}/events`, `/games/{id}/shorts`, `/games/{id}/shorts/query`, `/shorts/{id}`): `shorts.py` 이벤트: analyzer `shorts` 단계 결과가 있으면 이벤트별 클립(해설 소리 기준 구간, 선수 이름·챔피언, 뒤따르는 리플레이)과 추천 장면(`scenes`), 없으면 timeline 이벤트 앞 6초·뒤 4초. 14번은 거르지 않고 전부 준다(거르기는 ui). 18번 `POST /games/{id}/shorts/query`가 요청 글을 analyzer `POST /shorts/query`로 조건으로 바꾼다(같은 글은 1시간 캐시). 추천 장면은 LLM 순위·제목·자른 구간 포함. 15번은 `{segments, title, event_ids}`(추천 장면·모음, 겹치면 합침, 개수·길이 제한 없음) 또는 예전 `{event_ids}`. 렌더는 위 제목 + 가운데 1180x1080 + 설명 자막(`overlay`: 이벤트로 틀을 채움, `LAYOUT_VERSION`이 key 에 들어가 화면 구성을 바꾸면 다시 렌더), BGM 정보는 `Short.bgm`. 자막의 선수 이름은 `Player` 사전(영어 → 한국어, 대소문자 무시), 팀 이름은 `domain/esport/lol/lck/teams_ko.py`(GEN → 젠지)로 바꾸고, 바꾼 자막도 key 에 들어가 사전을 고치면 다시 렌더. key = 입력(timeline 버전·구간·제목) 해시라 같은 요청은 같은 행(`Short.key` unique, 다시 렌더 안 함). 렌더는 analyzer `POST /shorts`, 조회할 때 상태를 묻고 끝나면 `/outputs`의 mp4 를 저장소 `shorts/<key>.mp4`(공개 읽기)로 올린다. analyzer 가 기록을 잃으면(404) 다시 맡기고, 실패한 숏폼은 같은 요청으로 다시 렌더
-    - `analyzer.py`: analyzer HTTP 호출 (`MAIN_URL`, 스펙은 `../esports-analyzer/api/*/schemas.py`). 2번 `video_url`은 브라우저가 analyzer 에서 원본 영상을 받는 주소 `MAIN_PUBLIC_URL/videos/{video}/file` (`playback_name` 또는 `video_name`, 둘 다 없으면 null). `jobs.py`: 작업 시작, 조회할 때 상태 갱신, 끝나면 `matches/outputs.py`로 결과 저장
+    - `analyzer.py`: analyzer HTTP 호출 (`MAIN_URL`, 스펙은 `../video-analyzer/api/*/schemas.py`). 2번 `video_url`은 브라우저가 analyzer 에서 원본 영상을 받는 주소 `MAIN_PUBLIC_URL/videos/{video}/file` (`playback_name` 또는 `video_name`, 둘 다 없으면 null). `jobs.py`: 작업 시작, 조회할 때 상태 갱신, 끝나면 `matches/outputs.py`로 결과 저장
     - `reviews.py`: 대사 검수(LineReview)를 `/lines`에 붙인다
   - `skills/` (`/skills`, 스펙 시트 번호 없음): 스킬별 집계, 사용 기록 `/usage`, 평가 결과 `/evals`, 테스트 요청 `/cases`(화면에서 추가, `/cases/{id}`로 정답 바꾸기·빼기 → 이미 돈 결과도 다시 판정), 평가 실행 `/evals/jobs`(`case_ids`로 일부 요청만, 실행기는 `/evals/runner`의 허용이 켜져 있을 때만 가져감), 설명 개선 시도 `/improves`(improve.py 가 보냄, 수정안만 받은 것은 `proposed`), 고칠 방법 `/fixes`(실행기가 진단해 보냄), 실행 요청 `kind`(eval·apply_line·propose·evaluate_try·commit_line), `GET /skills?compare=`로 결과 비교. 보내는 쪽은 `../dev-workflow` (훅, `evals/run.py`, `evals/worker.py`). `/cases/sync`·`/jobs/claim`·`/jobs/{id}/progress`는 실행기 전용
 - `skills/` (Claude Code 스킬 사용·선택 평가 앱. 경기 데이터와 무관): `models.py` SkillUsage(스킬 호출, 대화 내용 없음), SkillEvalRun(평가 실행 하나), SkillEvalCase(테스트 요청, 기준은 dev-workflow 의 `evals/cases`), SkillEvalJob(화면에서 요청한 평가 실행), SkillImproveTry(설명 개선 시도 하나), EvalRunner(실행기 연결 시각·평가 실행 허용, 한 줄), SkillFix(틀린 요청의 진단·고칠 방법). `stats.py` 스킬별 집계(재현율·정밀도·성공률)
@@ -49,8 +49,8 @@ docker compose up --build              # ui :8000, api :8002 (sqlite), analyzer 
 docker compose exec api python manage.py import_outputs words_test_1080 --title "..." --lang ko --match 32706 --set 2
 ```
 - DB 는 기본 sqlite (`db.sqlite3`, git 제외). 쓰기 요청이 겹치면 기다리도록 `transaction_mode=IMMEDIATE`. Postgres 는 `COMPOSE_PROFILES`에 `postgres`를 넣고 `DATABASE_URL`을 바꿀 때만
-- analyzer 결과 폴더는 `ANALYZER_OUTPUTS`(기본 `../esports-analyzer/outputs`)를 `/outputs`로 읽기 전용 마운트
-- analyzer 서비스는 `../esports-analyzer` 이미지·코드를 쓰고, 원본 영상 폴더 `VIDEOS_DIR`을 `/data`로 붙인다 (`GEMINI_API_KEY`는 `../esports-analyzer/.env`)
+- analyzer 결과 폴더는 `ANALYZER_OUTPUTS`(기본 `../video-analyzer/outputs`)를 `/outputs`로 읽기 전용 마운트
+- analyzer 서비스는 `../video-analyzer` 이미지·코드를 쓰고, 원본 영상 폴더 `VIDEOS_DIR`을 `/data`로 붙인다 (`GEMINI_API_KEY`는 `../video-analyzer/.env`)
 - `/health`(db·storage 확인), `/api/schema/`, `/api/docs/`
 
 ## 규칙 요약

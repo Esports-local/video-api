@@ -23,7 +23,7 @@ MAX_CASES = 500
 JOB_KINDS = {"eval": (), "apply_line": ("repo", "skill", "line"), "propose": ("skill",),
              "evaluate_try": ("skill", "try"), "commit_line": ("repo", "skill")}
 JOB_NOT_FOUND = "평가 실행을 찾을 수 없습니다"
-REPOS = ["esports-analyzer", "esports-api", "esports-ui"]  # 테스트 요청을 실행하는 폴더
+REPOS = ["video-analyzer", "video-api", "video-ui"]  # 테스트 요청을 실행하는 폴더
 CASE_FIELDS = ("skill", "kind", "split", "repo", "prompt")
 
 

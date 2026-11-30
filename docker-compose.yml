@@ -4,7 +4,7 @@
 # MinIO 는 .env 의 COMPOSE_PROFILES 에 minio, Postgres 는 postgres 가 있을 때만 띄운다.
 # 다른 곳의 저장소를 쓰려면 COMPOSE_PROFILES 를 비우고 S3_* 를 그 주소로 바꾼다.
 # 데이터는 named volume(pgdata, miniodata)에 유지된다. 지우려면 docker compose down -v
-name: esports  # 네트워크 esports_default, 볼륨 esports_* (폴더 이름과 무관)
+name: video  # 네트워크 video_default, 볼륨 video_* (폴더 이름과 무관)
 services:
   api:
     build: .
@@ -13,7 +13,7 @@ services:
       - "8002:8000"  # 호스트 8000 은 ui. 컨테이너끼리는 http://api:8000
     volumes:
       - .:/app  # 코드 수정 시 자동 reload
-      - ${ANALYZER_OUTPUTS:-../esports-analyzer/outputs}:/outputs:ro  # import_outputs 가 읽는 analyzer 결과
+      - ${ANALYZER_OUTPUTS:-../video-analyzer/outputs}:/outputs:ro  # import_outputs 가 읽는 analyzer 결과
     depends_on:
       db:
         condition: service_healthy
@@ -29,24 +29,24 @@ services:
              python manage.py runserver 0.0.0.0:8000"
 
   ui:
-    # 화면 (esports-ui). 브라우저는 http://localhost:8000
-    image: esports-ui
-    build: ../esports-ui
+    # 화면 (video-ui). 브라우저는 http://localhost:8000
+    image: video-ui
+    build: ../video-ui
     environment:
       API_URL: http://api:8000
     ports:
       - "8000:8080"
     volumes:
-      - ../esports-ui:/app  # 코드 수정 시 자동 reload
+      - ../video-ui:/app  # 코드 수정 시 자동 reload
     depends_on:
       - api
 
   analyzer:
-    # 분석 파이프라인 (esports-analyzer). 영상 목록 /videos, 분석 작업 /jobs, 숏폼 렌더 /shorts
-    image: esports-analyzer
-    build: ../esports-analyzer
+    # 분석 파이프라인 (video-analyzer). 영상 목록 /videos, 분석 작업 /jobs, 숏폼 렌더 /shorts
+    image: video-analyzer
+    build: ../video-analyzer
     env_file:
-      - path: ../esports-analyzer/.env  # GEMINI_API_KEY (번역)
+      - path: ../video-analyzer/.env  # GEMINI_API_KEY (번역)
         required: false
     environment:
       VIDEOS_ROOT: /data
@@ -56,7 +56,7 @@ services:
     ports:
       - "127.0.0.1:8001:8001"  # 원본 영상을 내주므로 이 컴퓨터에서만 (GET /videos/{name}/file)
     volumes:
-      - ../esports-analyzer:/app  # 결과는 ../esports-analyzer/outputs 에 쌓이고 api 가 /outputs 로 읽는다
+      - ../video-analyzer:/app  # 결과는 ../video-analyzer/outputs 에 쌓이고 api 가 /outputs 로 읽는다
       - ${VIDEOS_DIR:-./videos}:/data:ro  # 분석할 원본 영상 폴더 (1920x1080 영상만 고를 수 있음)
     command: uvicorn app.main:app --host 0.0.0.0 --port 8001
 

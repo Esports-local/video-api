@@ -150,7 +150,7 @@ REST_FRAMEWORK = {
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'esports api',
-    'DESCRIPTION': 'ui → api 스펙 (스펙 시트 spec_sheet_lol, esports-analyzer/docs/PLAN.md 6장)',
+    'DESCRIPTION': 'ui → api 스펙 (스펙 시트 spec_sheet_lol, video-analyzer/docs/PLAN.md 6장)',
     'VERSION': '0.1.0',
     'SERVE_INCLUDE_SCHEMA': False,  # /api/schema/ 자체는 문서에서 뺀다
 }

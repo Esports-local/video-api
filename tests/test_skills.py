@@ -14,7 +14,7 @@ STAGE = "esports-dev:add-stage"
 
 def row(case_id, run, expect, got, verdict, skill=ADD, **extra):
     return {"id": case_id, "run": run, "skill": skill, "kind": "should" if expect == skill else "should_not",
-            "split": "train", "repo": "esports-api", "prompt": f"{case_id} 요청", "expect": expect, "got": got,
+            "split": "train", "repo": "video-api", "prompt": f"{case_id} 요청", "expect": expect, "got": got,
             "first_tool": "Skill" if got else "Bash", "verdict": verdict, "model": "sonnet",
             "input_tokens": 30000, "sec": 3.5, "error": None, "at": "2026-11-17T10:00:00", **extra}
 
@@ -95,9 +95,9 @@ class SkillUsageTest(TestCase):
 
     def test_usage_summary(self):
         recs = [
-            {"id": "a", "skill": ADD, "repo": "esports-api", "ok": True, "duration_sec": 10.0, "input_tokens": 1000,
+            {"id": "a", "skill": ADD, "repo": "video-api", "ok": True, "duration_sec": 10.0, "input_tokens": 1000,
              "output_tokens": 200, "tool_calls": 5, "tool_errors": 0, "used_at": "2026-11-17T10:00:00+09:00"},
-            {"id": "b", "skill": ADD, "repo": "esports-ui", "ok": False, "duration_sec": 30.0, "input_tokens": 3000,
+            {"id": "b", "skill": ADD, "repo": "video-ui", "ok": False, "duration_sec": 30.0, "input_tokens": 3000,
              "output_tokens": 400, "tool_calls": 8, "tool_errors": 2, "used_at": "2026-11-17T11:00:00+09:00"},
             {"id": "c", "skill": ADD, "used_at": "2026-11-17T12:00:00+09:00"},  # 아직 안 끝난 호출
         ]
@@ -176,13 +176,13 @@ class SkillEvalJobsTest(TestCase):
 
 
 class SkillEvalCasesTest(TestCase):
-    FILE = [{"id": "add-endpoint-s1", "skill": ADD, "kind": "should", "split": "train", "repo": "esports-api",
+    FILE = [{"id": "add-endpoint-s1", "skill": ADD, "kind": "should", "split": "train", "repo": "video-api",
              "prompt": "엔드포인트 만들어 줘", "expect": ADD},
-            {"id": "add-endpoint-n1", "skill": ADD, "kind": "should_not", "split": "val", "repo": "esports-ui",
+            {"id": "add-endpoint-n1", "skill": ADD, "kind": "should_not", "split": "val", "repo": "video-ui",
              "prompt": "탭 색 바꿔 줘", "expect": None}]
 
     def add(self, **body):
-        base = {"skill": ADD, "kind": "should", "split": "train", "repo": "esports-api", "prompt": "필드 하나 추가해 줘"}
+        base = {"skill": ADD, "kind": "should", "split": "train", "repo": "video-api", "prompt": "필드 하나 추가해 줘"}
         return self.client.post("/skills/cases", {**base, **body}, content_type="application/json")
 
     def sync(self, cases):
@@ -296,8 +296,8 @@ class SkillImproveTriesTest(TestCase):
 
 
 class SkillFixesTest(TestCase):
-    FIX = {"case_id": "local-up-s3", "skill": "esports-dev:local-up", "repo": "esports-analyzer",
-           "advice": "claudemd", "routing": {"has_line": False, "others": ["esports-api"], "line": "- 로컬 → `esports-dev:local-up`"}}
+    FIX = {"case_id": "local-up-s3", "skill": "esports-dev:local-up", "repo": "video-analyzer",
+           "advice": "claudemd", "routing": {"has_line": False, "others": ["video-api"], "line": "- 로컬 → `esports-dev:local-up`"}}
 
     def post(self, fixes):
         return self.client.post("/skills/fixes", {"fixes": fixes}, content_type="application/json")
@@ -312,7 +312,7 @@ class SkillFixesTest(TestCase):
 
     def test_fix_jobs(self):
         job = lambda **b: self.client.post("/skills/evals/jobs", b, content_type="application/json")
-        r = job(kind="apply_line", params={"repo": "esports-analyzer", "skill": "local-up", "line": "- x"}, case_ids=["local-up-s3"])
+        r = job(kind="apply_line", params={"repo": "video-analyzer", "skill": "local-up", "line": "- x"}, case_ids=["local-up-s3"])
         self.assertEqual((r.status_code, r.json()["kind"], r.json()["batch"]), (201, "apply_line", "recheck"))
         SkillEvalJob.objects.all().delete()
         self.assertEqual(job(kind="propose", params={}).status_code, 400)  # skill 이 없음
