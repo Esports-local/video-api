@@ -13,8 +13,8 @@
 
 영상 위 글자 (overlay, LLM 없음)
 - 위 제목 2줄: 첫 줄 경기·작품 정보 (LoL "2026 LCK 결승 1세트", 드라마 "100일의 거짓말 1화"), 둘째 줄 숏폼 제목
-- 아래 자막: LoL 은 끔 (11-25 KDA 표를 가려서). 드라마는 구간 안 한국어 대사 (사람이 고친 문장이 있으면 그것).
-  한국어가 아닌 대사는 원본에 한국어 자막이 박혀 있어 넣지 않는다
+- 아래 자막: 없음. LoL 설명 자막은 11-25 끔 (KDA 표를 가려서), 드라마 대사 자막은 12-01 넣었다가 뺐다
+  (받아쓰기 오타가 그대로 나오고 원본에 박힌 자막과 겹침. 코드는 git 기록 2dcd67f)
 """
 
 import hashlib
@@ -27,14 +27,13 @@ from django.utils import timezone
 from config import storage
 from core.exceptions import ApiError
 from domain.common import bundle
-from domain.common.games import analyzer, jobs, reviews
+from domain.common.games import analyzer, jobs
 from domain.common.models import Short, ShortStatus, Video
 from domain.common.outputs import OUTPUTS_ROOT
 
 PRE_SEC, POST_SEC, MAX_PAD = 6.0, 4.0, 15.0
 TYPE_LABEL = {"kill": "킬", "tower": "타워", "objective": "오브젝트"}
-LAYOUT_VERSION = "v6"  # 렌더 화면 구성 (v5: LoL 설명 자막 끔, v6: 12-01 장르별 layout · 드라마 대사 자막). 바꾸면 다시 렌더
-CAPTION_CHARS = 18     # 드라마 대사 자막 한 줄 글자 수 (1080 폭, 58px)
+LAYOUT_VERSION = "v7"  # 렌더 화면 구성 (v5: LoL 설명 자막 끔, v6: 12-01 장르별 layout · 드라마 대사 자막, v7: 드라마 자막 뺌). 바꾸면 다시 렌더
 
 
 def layout_of(v: Video) -> str:
@@ -80,52 +79,9 @@ def head_line(v: Video) -> str:
     return " ".join(str(x) for x in (m.get("year"), m.get("league"), stage, f"{m['set']}세트" if m.get("set") else "") if x)
 
 
-def wrap(text: str, width: int = CAPTION_CHARS, max_lines: int = 2) -> list[str]:
-    """자막 줄 나누기: 띄어쓰기 기준으로 width 자 안쪽, 최대 max_lines 줄 (넘치면 마지막 줄 끝을 … 로)."""
-    lines, cur = [], ""
-    for word in text.split():
-        while len(word) > width:  # 띄어쓰기 없이 긴 말
-            if cur:
-                lines.append(cur)
-                cur = ""
-            lines.append(word[:width])
-            word = word[width:]
-        if not cur:
-            cur = word
-        elif len(cur) + 1 + len(word) <= width:
-            cur += " " + word
-        else:
-            lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
-    if len(lines) > max_lines:
-        lines = lines[:max_lines]
-        lines[-1] = lines[-1][: width - 1] + "…"
-    return lines
-
-
-def captions(v: Video, segments: list[dict]) -> list[dict]:
-    """드라마 대사 자막 [{start_sec, end_sec, lines}] (구간과 겹치는 한국어 대사, 고친 문장 먼저). LoL 은 []."""
-    if v.genre != "drama":
-        return []
-    lines = bundle.lines(v.results)
-    fixed = {i: r.text for i, r in reviews.current(v, lines).items() if r.text}
-    out = []
-    for ln in lines:
-        if (ln.get("language") or "ko") != "ko":
-            continue
-        if not any(s["start_sec"] < ln["end_sec"] and ln["start_sec"] < s["end_sec"] for s in segments):
-            continue
-        text = (fixed.get(ln["id"]) or ln["text"]).strip()
-        if text:
-            out.append({"start_sec": round(ln["start_sec"], 2), "end_sec": round(ln["end_sec"], 2), "lines": wrap(text)})
-    return out
-
-
 def overlay(v: Video, segments: list[dict], title: str) -> dict:
-    """렌더에 넘길 위 제목 줄과 아래 자막."""
-    return {"title_lines": [x for x in (head_line(v), title) if x], "captions": captions(v, segments)}
+    """렌더에 넘길 위 제목 줄과 아래 자막 (자막은 두 장르 다 없음)."""
+    return {"title_lines": [x for x in (head_line(v), title) if x], "captions": []}
 
 
 def make_key(v: Video, segments: list[dict], title: str, event_ids: list, ov: dict) -> str:

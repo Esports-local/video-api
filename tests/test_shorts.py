@@ -7,7 +7,7 @@ from django.test import TestCase
 
 from core.exceptions import ApiError
 from domain.common import shorts as sh
-from domain.common.models import LineReview, Short, Video
+from domain.common.models import Short, Video
 from tests import bundles
 
 EVENTS = [
@@ -118,35 +118,23 @@ class LolShortsTest(TestCase):
         self.assertNotEqual(a, sh.make_key(self.v, segs, "t", [], ov))
 
 
-LINES = [{"id": 1, "start_sec": 10.0, "end_sec": 13.0, "language": "ko", "text": "그게 무슨 말이에요 정말 모르는 일이라고 몇 번을 말해야 알아듣겠어요"},
-         {"id": 2, "start_sec": 14.0, "end_sec": 15.0, "language": "ja", "text": "はじめまして"},
-         {"id": 3, "start_sec": 16.0, "end_sec": 17.0, "language": "ko", "text": "가경아"},
-         {"id": 4, "start_sec": 80.0, "end_sec": 81.0, "language": "ko", "text": "구간 밖"}]
-
-
 @mock.patch("domain.common.shorts.jobs.source_for", return_value="d.mp4")
 class DramaShortsTest(TestCase):
     def setUp(self):
+        lines = [{"id": 1, "start_sec": 10.0, "end_sec": 13.0, "language": "ko", "text": "그게 무슨 말이에요"}]
         self.v = Video.objects.create(title="드라마", work_name="d", genre="drama", duration=100.0, analyze_status="done",
-                                      results=bundles.drama(lines=LINES, show={"name": "100일의 거짓말", "episode": 1, "tmdb_id": 9}))
+                                      results=bundles.drama(lines=lines, show={"name": "100일의 거짓말", "episode": 1, "tmdb_id": 9}))
 
-    def test_layout_title_and_korean_captions(self, _src):
-        LineReview.objects.create(video=self.v, line_id=3, asr_text="가경아", text="가경 씨")
+    def test_layout_title_and_no_captions(self, _src):
         with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=fake_create) as cs:
             res = self.client.post(f"/games/{self.v.id}/shorts", {"segments": [{"start_sec": 9, "end_sec": 20}], "title": "첫 만남"},
                                    content_type="application/json")
         self.assertEqual((res.status_code, res.json()["layout"]), (201, "drama"))
         _, video, _, _, title_lines, captions, layout = cs.call_args.args
-        self.assertEqual((video, title_lines, layout), ("d.mp4", ["100일의 거짓말 1화", "첫 만남"], "drama"))
-        self.assertEqual([c["lines"] for c in captions], [["그게 무슨 말이에요 정말 모르는", "일이라고 몇 번을 말해야…"],
-                                                          ["가경 씨"]])  # 일본어(원본에 자막 있음)·구간 밖은 빠짐, 고친 문장 먼저
+        self.assertEqual((video, title_lines, captions, layout), ("d.mp4", ["100일의 거짓말 1화", "첫 만남"], [], "drama"))  # 대사 자막 없음
 
     def test_event_mode_and_query_are_lol_only(self, _src):
         r = self.client.post(f"/games/{self.v.id}/shorts", {"event_ids": [1]}, content_type="application/json")
         self.assertEqual(r.status_code, 400)
         q = self.client.post(f"/games/{self.v.id}/shorts/query", {"text": "가경 장면"}, content_type="application/json")
         self.assertEqual(q.status_code, 400)
-
-    def test_wrap(self, _src):
-        self.assertEqual(sh.wrap("짧은 말"), ["짧은 말"])
-        self.assertEqual(sh.wrap("가" * 40), ["가" * 18, "가" * 17 + "…"])
