@@ -170,6 +170,26 @@ class GenreJobTest(TestCase):
         self.assertEqual(args[2], ["preprocess", "segments", "asr", "characters"])  # 작품 이름을 모르면 header 는 뺀다
         self.assertEqual(args[4], {"tmdb_query": None, "episode": 2})
 
+    def test_title_change_adds_header(self):  # 코드 리뷰 7번
+        from domain.drama.models import DramaEpisode
+        start = self.mocks[1]
+        self.post(genre="drama", episode=1, tmdb_query="새 작품")
+        v = Video.objects.get()
+        DramaEpisode.objects.filter(video=v).update(tmdb={"id": 9, "name": "옛 작품", "query": "옛 작품"})
+        Video.objects.filter(pk=v.pk).update(analyze_status="done")
+        self.client.post(f"/games/{v.id}/analyze", {"stages": ["characters"]}, content_type="application/json")
+        self.assertEqual(start.call_args.args[2], ["header", "characters"])  # 작품 이름이 바뀌어 출연진부터 다시
+        DramaEpisode.objects.filter(video=v).update(tmdb={"id": 9, "name": "새 작품", "query": "새 작품"})
+        Video.objects.filter(pk=v.pk).update(analyze_status="done")
+        self.client.post(f"/games/{v.id}/analyze", {"stages": ["characters"]}, content_type="application/json")
+        self.assertEqual(start.call_args.args[2], ["characters"])
+
+    def test_unknown_genre_sent_as_lol(self):  # 코드 리뷰 2번 (예전 variety 영상)
+        v = Video.objects.create(title="t", work_name="game_1080", genre="variety", analyze_status="done")
+        r = self.client.post(f"/games/{v.id}/analyze", {"stages": ["asr"]}, content_type="application/json")
+        self.assertEqual(r.status_code, 202)
+        self.assertEqual(self.mocks[1].call_args.args[3], "lol")
+
     def test_bad_drama_fields(self):
         for body in ({"episode": -1}, {"episode": 1.5}, {"tmdb_query": 123}, {"tmdb_query": "x" * 201}):
             self.assertEqual(self.post(genre="drama", **body).status_code, 400, body)

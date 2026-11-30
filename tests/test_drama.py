@@ -70,6 +70,24 @@ class CharactersTest(TestCase):
         self.assertEqual(self.client.get(f"/games/{lol.id}/characters").status_code, 400)
 
 
+class HeaderByGenreTest(TestCase):
+    """header 결과는 영상 장르에 맞을 때만 옮긴다 (코드 리뷰 3번: 장르를 바꿔 다시 올렸는데 예전 header 가 남은 경우)."""
+
+    def test_lol_video_ignores_drama_header(self):
+        v = Video.objects.create(title="lol", work_name="l1", genre="lol")
+        with tempfile.TemporaryDirectory() as tmp:
+            save_video(write(tmp, header=HEADER), "l1", "lol", "ko")
+        self.assertEqual(Cast.objects.filter(game=v).count(), 0)
+        self.assertFalse(DramaEpisode.objects.filter(video=v).exists())
+        self.assertFalse(hasattr(Video.objects.get(pk=v.pk), "lol"))  # LoL 경기 정보로도 안 넣음
+
+    def test_drama_video_ignores_lol_header(self):
+        v = Video.objects.create(title="d", work_name="d2", genre="drama")
+        with tempfile.TemporaryDirectory() as tmp:
+            save_video(write(tmp, header={"match": {"name": "LCK"}, "players": []}), "d2", "d", "ko")
+        self.assertFalse(hasattr(Video.objects.get(pk=v.pk), "lol"))
+
+
 class SyncCastTest(TestCase):
     def setUp(self):
         self.v = Video.objects.create(title="작품 1화", work_name="d1", genre="drama",

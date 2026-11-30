@@ -8,6 +8,7 @@ from domain.common.models import AnalyzeStatus, Video
 from domain.esport.models import LolGame, Player
 from domain.esport.lol.lck.teams_ko import TEAMS_KO
 from domain.common.outputs import save_video, work_dir
+from domain.common.genres import GENRES
 from domain.drama.models import DramaEpisode
 
 
@@ -39,7 +40,7 @@ def start(v: Video, stages: list[str], params: dict | None = None) -> Video:
     source = next((s for s in analyzer.list_videos() if s["name"] == name), None)
     if source is None or not source["selectable"]:
         raise ApiError(f"분석할 수 없는 영상입니다: {(source or {}).get('reason') or name}")
-    genre = v.genre or "lol"
+    genre = v.genre if v.genre in GENRES else "lol"  # 모르는 장르(예전 variety 등)는 LoL 로 (analyzer 는 lol·drama 만 받는다)
     stages, context = (_drama_context if genre == "drama" else _lol_context)(v, stages)
     job_id = f"game{v.id}-{int(time.time())}"
     analyzer.start_job(job_id, name, stages, genre, context, params)
@@ -69,6 +70,8 @@ def _drama_context(v: Video, stages: list[str]) -> tuple[list[str], dict]:
     """드라마 요청 context {tmdb_query, episode}. 작품·출연진·배우 사진·이름 교정은 analyzer 의 드라마 header 단계가
     TMDB 로 만든다. 작품 이름을 모르면 header 단계를 뺀다 (얼굴 묶기·받아쓰기만)."""
     ep = DramaEpisode.of(v)
+    if ep.tmdb_query and ep.tmdb.get("query") != ep.tmdb_query and "header" not in stages:
+        stages = ["header", *stages]  # 작품 이름이 바뀌었으면 출연진부터 다시 (안 그러면 예전 작품 배우 사진으로 맞춘다)
     if not ep.tmdb_query and "header" in stages:
         stages = [s for s in stages if s != "header"]
         if not stages:

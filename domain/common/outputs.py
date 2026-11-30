@@ -24,8 +24,8 @@ def _read(path: Path):
 def save_video(work: Path, work_name: str, title: str, lang: str, lol: dict | None = None, **extra) -> Video:
     """결과 JSON 을 모두 읽어 저장한다 (같은 work_name 은 덮어씀). extra 는 Video 필드 (video_name 등), lol 은 LoL 경기 정보 (opgg_match·set_number).
 
-    header.json 은 장르에 따라 옮긴다: LoL 은 esport.LolGame.header (op.gg 에서 못 받았으면(error) 이전 헤더를 둔다),
-    드라마(header 에 show 가 있음)는 drama.Cast·DramaEpisode.tmdb (drama.cast.sync_cast).
+    header.json 은 영상 장르에 따라 옮긴다: LoL 은 esport.LolGame.header (op.gg 에서 못 받았으면(error) 이전 헤더를 둔다),
+    드라마는 drama.Cast·DramaEpisode.tmdb (drama.cast.sync_cast). header 모양이 장르와 맞지 않으면 쓰지 않는다.
     """
     from domain.drama.cast import drama_header, sync_cast
 
@@ -35,9 +35,10 @@ def save_video(work: Path, work_name: str, title: str, lang: str, lol: dict | No
     old = Video.objects.filter(work_name=work_name).first()
     if old and old.results.get("characters") != results.get("characters") and hasattr(old, "faces"):
         old.faces.all().delete()  # 등장인물을 다시 분석했으면 얼굴 매칭(F1… 사람이 고친 것 포함)을 새 결과로 다시 만든다
-    drama = drama_header(results)
+    genre = extra.get("genre") or (old.genre if old else "lol")
+    drama = drama_header(results) if genre == "drama" else None
     lol = dict(lol or {})
-    if header and not header.get("error") and drama is None:
+    if header and not header.get("error") and genre == "lol" and "show" not in header:
         lol["header"] = header
     video, _ = Video.objects.update_or_create(
         work_name=work_name,
