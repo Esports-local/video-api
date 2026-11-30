@@ -21,4 +21,5 @@ urlpatterns = [
     path("games/<int:pk>/shorts", shorts.game_shorts),                                     # GET 숏폼 목록 (16번) · POST 숏폼 만들기 (15번)
     path("games/<int:pk>/shorts/query", shorts.game_shorts_query),                         # POST 모음 요청 글 → 조건, LoL (18번)
     path("shorts/<int:pk>", shorts.short_detail),                                          # GET 숏폼 상태와 결과 (17번)
+    path("shorts/<int:pk>/remove", shorts.short_remove),                                   # POST 숏폼 지우기 (25번)
 ]

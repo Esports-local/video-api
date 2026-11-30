@@ -51,6 +51,14 @@ def short_detail(request, pk: int):
     return Response(shorts.as_json(shorts.refresh(short)))
 
 
+@extend_schema(tags=["shorts"], summary="25. 숏폼 지우기 (저장소 mp4 와 기록)")
+@api_view(["POST"])
+def short_remove(request, pk: int):
+    short = get_or_404(Short.objects, pk, "숏폼을 찾을 수 없습니다")
+    shorts.remove(short)
+    return Response({"id": pk, "removed": True})
+
+
 @extend_schema(tags=["shorts"], summary="18. 모음 숏폼 요청 글 → 조건 (LLM, LoL, 같은 글은 1시간 저장)")
 @api_view(["POST"])
 def game_shorts_query(request, pk: int):

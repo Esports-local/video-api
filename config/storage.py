@@ -116,6 +116,11 @@ def presigned_url(key: str | None, expires: int | None = None) -> str | None:
     )
 
 
+def delete_file(key: str) -> None:
+    """저장소 key 를 지운다 (없어도 오류 아님)."""
+    client().delete_object(Bucket=settings.S3_BUCKET, Key=key)
+
+
 def upload_file(path, key: str, content_type: str) -> None:
     """로컬 파일을 저장소 key 에 올린다 (같은 key 는 덮어씀)."""
     client().upload_file(str(path), settings.S3_BUCKET, key, ExtraArgs={"ContentType": content_type})

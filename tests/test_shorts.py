@@ -79,6 +79,23 @@ class LolShortsTest(TestCase):
         self.assertEqual(up.call_args.args[1], f"shorts/{short.key}.mp4")
         self.assertEqual(self.client.get(f"/games/{self.v.id}/shorts").json()["shorts"][0]["id"], sid)
 
+    def test_remove(self, _src):
+        with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=fake_create):
+            sid = self.post({"event_ids": [1]}).json()["id"]
+        Short.objects.filter(pk=sid).update(status="done", storage_key="shorts/sx.mp4")
+        with mock.patch("domain.common.shorts.storage.delete_file") as df:
+            r = self.client.post(f"/shorts/{sid}/remove")
+        self.assertEqual((r.status_code, r.json()), (200, {"id": sid, "removed": True}))
+        self.assertEqual(df.call_args.args, ("shorts/sx.mp4",))
+        self.assertFalse(Short.objects.filter(pk=sid).exists())
+        self.assertEqual(self.client.post(f"/shorts/{sid}/remove").status_code, 404)
+        with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=fake_create):
+            sid = self.post({"event_ids": [2]}).json()["id"]
+        Short.objects.filter(pk=sid).update(storage_key="shorts/sy.mp4")
+        with mock.patch("domain.common.shorts.storage.delete_file", side_effect=OSError("저장소 꺼짐")):
+            self.assertEqual(self.client.post(f"/shorts/{sid}/remove").status_code, 502)
+        self.assertTrue(Short.objects.filter(pk=sid).exists())  # 저장소에서 못 지우면 기록은 남김
+
     def test_analyzer_restart_and_failed_retry(self, _src):
         with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=fake_create) as cs:
             sid = self.post({"event_ids": [1]}).json()["id"]

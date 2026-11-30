@@ -245,6 +245,21 @@ def _apply(short: Short, state: dict) -> None:
     short.save()
 
 
+def remove(short: Short) -> None:
+    """숏폼을 지운다 (25번): 저장소 mp4 와 행. 렌더 중이어도 지운다 (analyzer 는 끝까지 렌더하지만 api 는 더 묻지 않는다).
+    analyzer 결과 폴더의 mp4(outputs/<영상>/shorts/<key>.mp4)는 남는다: 같은 숏폼을 다시 만들면 다시 렌더하지 않고 그 파일을 쓴다.
+
+    Raises:
+        ApiError: 저장소에서 지우지 못함 (502, 행은 남김).
+    """
+    if short.storage_key:
+        try:
+            storage.delete_file(short.storage_key)
+        except Exception as e:  # 저장소 꺼짐
+            raise ApiError(f"저장소에서 지우지 못했습니다: {e}", 502) from e
+    short.delete()
+
+
 def as_json(short: Short) -> dict:
     """16·17번 응답 형식."""
     return {
