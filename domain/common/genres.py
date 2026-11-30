@@ -24,8 +24,8 @@ _LOL_RUN = ("header", "preprocess", "segments", "roi_ocr", "asr", "timeline", "c
 
 LOL = Genre("lol", stages=(*_LOL_RUN, "evaluate"), runnable=_LOL_RUN, default=_LOL_RUN)
 # header 는 TMDB 작품·출연진 (작품 이름이 있을 때만), segments 는 장면 나누기만 (analyzer 가 장르 기본값으로),
-# characters 는 segments 구간에서 얼굴을 찾아 header 배우 사진과 맞춘다
-_DRAMA_RUN = ("header", "preprocess", "segments", "asr", "characters")
+# characters 는 segments 구간에서 얼굴을 찾아 header 배우 사진과 맞춘다, highlights 는 LLM 이 대사로 추천 장면을 고른다
+_DRAMA_RUN = ("header", "preprocess", "segments", "asr", "characters", "highlights")
 DRAMA = Genre("drama", stages=_DRAMA_RUN, runnable=_DRAMA_RUN, default=_DRAMA_RUN)
 
 GENRES: dict[str, Genre] = {g.key: g for g in (LOL, DRAMA)}

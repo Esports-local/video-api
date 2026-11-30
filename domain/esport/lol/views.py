@@ -25,10 +25,13 @@ def game_screen(request, pk: int):
     return Response({"layout": r["layout"], "sample_fps": r["sample_fps"], "runs": runs})
 
 
-@extend_schema(tags=["lol"], summary="14. 경기 이벤트 목록 (킬, 타워, 오브젝트) + 구간(clip), 추천 장면(scenes)")
+@extend_schema(tags=["lol"], summary="14. 경기 이벤트 목록 (킬, 타워, 오브젝트) + 구간(clip), 추천 장면(scenes). 드라마는 추천 장면만")
 @api_view(["GET"])
 def game_events(request, pk: int):
-    """조건으로 거르지 않고 전부 준다 (거르기는 ui)."""
+    """조건으로 거르지 않고 전부 준다 (거르기는 ui). 드라마는 경기 이벤트가 없어 events 는 [] 이고 scenes 는 LLM 추천 장면."""
     v = _video(pk)
+    if v.genre == "drama":
+        from domain.drama import highlights
+        return Response({"events": [], "scenes": highlights.scenes(v)})
     return Response({"events": lol_events.events(v), "scenes": lol_events.scenes(v)})
 

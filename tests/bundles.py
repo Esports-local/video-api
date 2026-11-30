@@ -32,17 +32,17 @@ def lol(*, lines=None, runs=None, transitions=None, shorts=None, timeline_events
             "segments": [{"id": "phase-1", "type": "phase", "fields": {"kind": "game"}, "children": [cut]}]}
 
 
-def drama(*, lines=None, characters=None, show=None, cast=None, transitions=None, elapsed=None,
-          duration=100.0, version="3.1.0") -> dict:
+def drama(*, lines=None, characters=None, show=None, cast=None, transitions=None, highlights=None, elapsed=None,
+          duration=100.0, version="3.2.0") -> dict:
     """드라마 analyzer.json. 대사는 컷 하나의 line 자식 (id "line-N")."""
     names = [s for s, given in (("header", show), ("segments", transitions), ("asr", lines),
-                                ("characters", characters)) if given is not None]
+                                ("characters", characters), ("highlights", highlights)) if given is not None]
     children = [{"id": f"line-{x['id']}", "type": "line", "fields": {k: v for k, v in _line(x).items() if k != "id"}}
                 for x in lines or []]
     return {"schema_version": version,
             "header": {"video_id": "d", "genre": "drama", "range": {"from_sec": 0.0, "to_sec": duration},
                        "show": show or {}, "cast": cast or [], "characters": characters or [],
-                       "stages": _stages(names, elapsed), "transitions": transitions or []},
+                       "stages": _stages(names, elapsed), "transitions": transitions or [], "highlights": highlights or []},
             "segments": [{"id": "cut-1", "type": "cut", "children": children,
                           "fields": {"from_sec": 0.0, "to_sec": duration, "transition_in": None, "characters": []}}]}
 

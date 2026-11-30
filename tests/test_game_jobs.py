@@ -144,7 +144,7 @@ class GenreJobTest(TestCase):
         start = self.mocks[1]
         r = self.post(genre="drama", episode=1, tmdb_query="작품")
         self.assertEqual(r.status_code, 201)
-        drama_stages = ["header", "preprocess", "segments", "asr", "characters"]
+        drama_stages = ["header", "preprocess", "segments", "asr", "characters", "highlights"]
         args = start.call_args.args
         self.assertEqual(args[2], drama_stages)
         # 드라마 요청: 작품 이름·회차만. 출연진·배우 사진·이름 교정·장면 나누기 설정은 analyzer 가 장르로 정한다
@@ -165,7 +165,7 @@ class GenreJobTest(TestCase):
         start = self.mocks[1]
         self.assertEqual(self.post(genre="drama", episode=2).status_code, 201)
         args = start.call_args.args
-        self.assertEqual(args[2], ["preprocess", "segments", "asr", "characters"])  # 작품 이름을 모르면 header 는 뺀다
+        self.assertEqual(args[2], ["preprocess", "segments", "asr", "characters", "highlights"])  # 작품 이름을 모르면 header 는 뺀다
         self.assertEqual(args[4], {"tmdb_query": None, "episode": 2})
 
     def test_title_change_adds_header(self):  # 코드 리뷰 7번

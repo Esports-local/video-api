@@ -110,3 +110,26 @@ class SyncCastTest(TestCase):
     def test_error_keeps_previous(self):
         sync_cast(self.v, {"show": {}, "cast": []})  # analyzer 가 TMDB 를 못 쓰면 show 가 비어 있다
         self.assertEqual(Cast.objects.filter(game=self.v).count(), 2)
+
+
+class HighlightsTest(TestCase):
+    """14번 /events 드라마: analyzer.json header.highlights → 추천 장면 (events 는 빈 목록)."""
+
+    def test_scenes(self):
+        hl = [{"id": "h2", "rank": 2, "start_sec": 50.0, "end_sec": 80.0, "duration_sec": 30.0, "line_ids": [5, 9],
+               "cuts": ["cut-7"], "characters": [], "title": "둘째", "titles": ["둘째"], "reason": "r2", "source": "llm", "warnings": []},
+              {"id": "h1", "rank": 1, "start_sec": 0.0, "end_sec": 20.0, "duration_sec": 20.0, "line_ids": [1, 3],
+               "cuts": ["cut-1", "cut-2"], "characters": ["char-1", "char-9"], "title": "첫 만남", "titles": ["첫 만남", "인사"],
+               "reason": "r1", "source": "llm+fixed", "warnings": ["버린 제목: ..."]}]
+        v = Video.objects.create(title="d", work_name="d3", genre="drama", results=bundles.drama(characters=CHARS, highlights=hl))
+        body = self.client.get(f"/games/{v.id}/events").json()
+        self.assertEqual(body["events"], [])
+        s1 = body["scenes"][0]
+        self.assertEqual((s1["id"], s1["title"], s1["clip"], s1["events"]), ("h1", "첫 만남", {"start_sec": 0.0, "end_sec": 20.0}, []))
+        self.assertEqual(s1["characters"], [{"id": "char-1", "actor": "배우1", "role": "주인공"}])  # 모르는 char-9 는 빠짐
+        self.assertEqual([s["rank"] for s in body["scenes"]], [1, 2])
+
+    def test_not_run_yet(self):
+        v = Video.objects.create(title="d", work_name="d4", genre="drama", results=bundles.drama(lines=[]))
+        r = self.client.get(f"/games/{v.id}/events")
+        self.assertEqual((r.status_code, r.json()), (404, {"error": "추천 장면 결과가 없습니다"}))
