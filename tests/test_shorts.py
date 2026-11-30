@@ -69,11 +69,12 @@ class LolShortsTest(TestCase):
         with mock.patch("domain.common.shorts.analyzer.create_short", side_effect=fake_create):
             sid = self.post({"event_ids": [1]}).json()["id"]
         short = Short.objects.get(pk=sid)
-        done = state(short.key, "succeeded", output=f"t/shorts/{short.key}.mp4", render_sec=2.8, bgm={"title": "곡"})
+        done = state(short.key, "succeeded", output=f"t/shorts/{short.key}.mp4", render_sec=2.8)
         with mock.patch("domain.common.shorts.analyzer.get_short", return_value=done), \
                 mock.patch("domain.common.shorts.storage.upload_file") as up:
             body = self.client.get(f"/shorts/{sid}").json()
-        self.assertEqual((body["status"], body["render_sec"], body["bgm"]["title"]), ("done", 2.8, "곡"))
+        self.assertEqual((body["status"], body["render_sec"]), ("done", 2.8))
+        self.assertNotIn("bgm", body)  # BGM 은 12-01 뺐다
         self.assertTrue(body["video_url"].endswith(f"/shorts/{short.key}.mp4"))
         self.assertEqual(up.call_args.args[1], f"shorts/{short.key}.mp4")
         self.assertEqual(self.client.get(f"/games/{self.v.id}/shorts").json()["shorts"][0]["id"], sid)

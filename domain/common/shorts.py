@@ -285,7 +285,6 @@ def _apply(short: Short, state: dict) -> None:
         else:
             short.status, short.storage_key, short.error = ShortStatus.DONE, key, ""
             short.render_sec = state.get("render_sec")
-            short.bgm = state.get("bgm") or {}
         short.finished_at = timezone.now()
     short.save()
 
@@ -294,7 +293,7 @@ def as_json(short: Short) -> dict:
     """16·17번 응답 형식."""
     return {
         "id": short.id, "game_id": short.video_id, "status": short.status, "event_ids": short.event_ids,
-        "segments": short.segments, "title": short.title, "layout": short.layout, "bgm": short.bgm or None,
+        "segments": short.segments, "title": short.title, "layout": short.layout,
         "duration_sec": round(sum(s["end_sec"] - s["start_sec"] for s in short.segments), 2),
         "video_url": storage.public_url(short.storage_key) if short.status == ShortStatus.DONE else None,
         "render_sec": short.render_sec, "attempts": short.attempts, "error": short.error or None,
