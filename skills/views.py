@@ -24,6 +24,14 @@ JOB_KINDS = {"eval": (), "apply_line": ("repo", "skill", "line"), "propose": ("s
              "evaluate_try": ("skill", "try"), "commit_line": ("repo", "skill")}
 JOB_NOT_FOUND = "평가 실행을 찾을 수 없습니다"
 REPOS = ["video-analyzer", "video-api", "video-ui"]  # 테스트 요청을 실행하는 폴더
+# 11-30 레포 이름 변경 전 이름. 옛 결과 파일(evals/results)을 다시 보내거나 옛 화면 값이 와도 새 이름으로 저장한다
+OLD_REPOS = {"esports-analyzer": "video-analyzer", "esports-api": "video-api", "esports-ui": "video-ui"}
+
+
+def repo_name(value) -> str:
+    """레포 이름 (옛 esports-* 이름은 video-* 로)."""
+    value = str(value or "").strip()
+    return OLD_REPOS.get(value, value)
 CASE_FIELDS = ("skill", "kind", "split", "repo", "prompt")
 
 
@@ -96,7 +104,7 @@ def skill_usage(request):
                 raise ApiError("records 의 각 항목에는 id 와 skill 이 있어야 합니다")
             ok = rec.get("ok")
             SkillUsage.objects.update_or_create(source_id=str(rec["id"])[:100], defaults={
-                "skill": str(rec["skill"])[:100], "repo": str(rec.get("repo") or "")[:100],
+                "skill": str(rec["skill"])[:100], "repo": repo_name(rec.get("repo"))[:100],
                 "ok": ok if isinstance(ok, bool) else None,
                 "duration_sec": _number(rec.get("duration_sec"), float),
                 "input_tokens": _number(rec.get("input_tokens")), "output_tokens": _number(rec.get("output_tokens")),
@@ -130,6 +138,7 @@ def skill_evals(request):
             try:
                 case_id, run, verdict = str(row["id"]), int(row["run"]), row["verdict"]
                 fields = {k: str(row[k]) for k in ("skill", "kind", "split", "repo", "prompt", "model")}
+                fields["repo"] = repo_name(fields["repo"])
             except (KeyError, TypeError, ValueError) as e:
                 raise ApiError(f"rows 항목에 빠진 값이 있습니다: {e}") from e
             if verdict not in Verdict.values:
@@ -161,6 +170,8 @@ def eval_jobs(request):
         raise ApiError(f"kind 는 {', '.join(JOB_KINDS)} 중 하나입니다")
     if not isinstance(params, dict) or any(params.get(k) in (None, "") for k in JOB_KINDS[kind]):
         raise ApiError(f"params 에 {', '.join(JOB_KINDS[kind])} 가 필요합니다")
+    if "repo" in params:
+        params["repo"] = repo_name(params["repo"])
     if kind == "apply_line" and params.get("repo") not in REPOS:
         raise ApiError(f"repo 는 {', '.join(REPOS)} 중 하나입니다")
     batch, model, skills = d.get("batch") or ("recheck" if kind == "apply_line" else kind), d.get("model", "sonnet"), d.get("skills") or []
@@ -258,6 +269,7 @@ def _case_fields(d) -> dict:
     if not isinstance(d, dict):
         raise ApiError("테스트 요청은 객체여야 합니다")
     f = {k: str(d.get(k) or "").strip() for k in CASE_FIELDS}
+    f["repo"] = repo_name(f["repo"])
     missing = [k for k, v in f.items() if not v]
     if missing:
         raise ApiError(f"{', '.join(missing)} 가 필요합니다")
@@ -420,7 +432,7 @@ def eval_fixes(request):
                 raise ApiError("fixes 의 각 항목에는 case_id 와 skill 이 있어야 합니다")
             data = {k: v for k, v in f.items() if k not in ("case_id", "skill", "repo")}
             SkillFix.objects.update_or_create(case_id=str(f["case_id"])[:100], defaults={
-                "skill": str(f["skill"])[:100], "repo": str(f.get("repo") or "")[:100], "data": data})
+                "skill": str(f["skill"])[:100], "repo": repo_name(f.get("repo"))[:100], "data": data})
             ids.append(str(f["case_id"])[:100])
         SkillFix.objects.exclude(case_id__in=ids).delete()  # 이제 안 틀리는 요청의 진단은 지운다
     return Response({"saved": len(ids)}, status=201)

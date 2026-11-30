@@ -317,5 +317,10 @@ class SkillFixesTest(TestCase):
         SkillEvalJob.objects.all().delete()
         self.assertEqual(job(kind="propose", params={}).status_code, 400)  # skill 이 없음
         self.assertEqual(job(kind="apply_line", params={"repo": "x", "skill": "a", "line": "b"}).status_code, 400)
+        old = job(kind="apply_line", params={"repo": "esports-api", "skill": "local-up", "line": "- x"})  # 레포 이름 변경 전 값
+        self.assertEqual((old.status_code, old.json()["params"]["repo"]), (201, "video-api"))
+        SkillEvalJob.objects.all().delete()
+        self.post([{**self.FIX, "repo": "esports-ui"}])
+        self.assertEqual(SkillFix.objects.get().repo, "video-ui")
         self.assertEqual(job(kind="nope").status_code, 400)
         self.assertEqual(job(kind="propose", params={"skill": "local-up"}).json()["batch"], "propose")
