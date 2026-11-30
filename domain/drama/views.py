@@ -9,7 +9,7 @@ from domain.drama.cast import load_cast
 from domain.drama.models import Cast, Face, FaceState
 
 # score 는 analyzer 가 준 배우 사진 ↔ 얼굴 코사인 유사도 (ArcFace, 같은 사람이면 보통 0.3~0.6, 다른 사람은 0.2 아래)
-AUTO_SCORE, CHECK_SCORE = 0.45, 0.3  # 이 이상이면 자동으로 맞춤 / 확인 필요
+AUTO_SCORE, CHECK_SCORE = 0.45, 0.4  # 이 이상이면 자동으로 맞춤 / 확인 필요 (analyzer min_match 와 같은 0.4 아래는 못 맞춤)
 
 
 def _state(person, score) -> str:
@@ -21,18 +21,18 @@ def _state(person, score) -> str:
 
 
 def _load_faces(v: Video):
-    """analyzer characters 단계 결과 → Face. 결과: {"faces": [{id, thumb_url, scene_count, tmdb_person_id, score}]}"""
+    """analyzer characters 단계 결과 → Face (배우를 맞춘 얼굴만). 결과: {"faces": [{id, thumb_url, scene_count, tmdb_person_id, score}]}"""
     if v.faces.exists():
         return
     faces = ((v.results.get("characters") or {}).get("result") or {}).get("faces")
     if faces is None:
         raise ApiError("등장인물 분석 결과가 아직 없습니다", 404)
     cast = {c.tmdb_person_id: c for c in v.cast.all()}
-    Face.objects.bulk_create([
-        Face(game=v, face_id=f["id"], thumb_url=f.get("thumb_url") or "", scene_count=f.get("scene_count") or 0,
-             cast=cast.get(f.get("tmdb_person_id")), score=f.get("score"),
-             state=_state(cast.get(f.get("tmdb_person_id")), f.get("score")))
-        for f in faces], ignore_conflicts=True)
+    rows = [Face(game=v, face_id=f["id"], thumb_url=f.get("thumb_url") or "", scene_count=f.get("scene_count") or 0,
+                 cast=cast.get(f.get("tmdb_person_id")), score=f.get("score"),
+                 state=_state(cast.get(f.get("tmdb_person_id")), f.get("score"))) for f in faces]
+    # 배우 사진과 못 맞춘 얼굴(단역·지나가는 사람)은 넣지 않는다. analyzer 결과에는 전부 남아 있어 기준을 바꿔도 다시 분석하지 않는다
+    Face.objects.bulk_create([f for f in rows if f.state != FaceState.NONE], ignore_conflicts=True)
 
 
 def _cast(c: Cast | None) -> dict | None:

@@ -53,6 +53,11 @@ def start(v: Video, stages: list[str], params: dict | None = None) -> Video:
     if "characters" in stages and v.genre == "drama":  # 얼굴을 TMDB 배우 사진과 맞추도록 출연진을 넘긴다
         from domain.drama.cast import job_cast
         params = {**(params or {}), "characters": {**(params or {}).get("characters", {}), "cast": job_cast(v)}}
+    if v.genre == "drama":  # analyzer.json 을 드라마 모양으로 (헤더: 작품·출연진·등장인물 / 바디: 장면)
+        from domain.drama.cast import job_bundle
+        params = {**(params or {}), "bundle": job_bundle(v)}
+    else:
+        params = {**(params or {}), "bundle": {"video_type": v.genre or "lol"}}
     if "context" in stages:  # 사람이 고친 컷(19~22번)으로 구간을 다시 나눈다 → shorts 에 반영
         params = {**(params or {}), "context": {**(params or {}).get("context", {}), "cut_fixes": cuts.job_fixes(v)}}
     job_id = f"game{v.id}-{int(time.time())}"

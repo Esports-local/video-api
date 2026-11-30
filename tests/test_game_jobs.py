@@ -141,8 +141,9 @@ class GenreJobTest(TestCase):
     def post(self, **body):
         return self.client.post("/games", {"video": "game_1080.mp4", **body}, content_type="application/json")
 
+    @mock.patch("domain.drama.tmdb.find_show", return_value=None)  # job_bundle 이 TMDB 를 실제로 부르지 않게
     @mock.patch("domain.drama.cast.job_cast", return_value=[{"tmdb_person_id": 1, "photo_url": "http://img/1.jpg"}])
-    def test_drama_defaults_and_keeps_genre(self, _):
+    def test_drama_defaults_and_keeps_genre(self, *_):
         start = self.mocks[1]
         r = self.post(genre="drama", episode=1, tmdb_query="작품")
         self.assertEqual(r.status_code, 201)
@@ -151,6 +152,7 @@ class GenreJobTest(TestCase):
         params = start.call_args.args[3]
         self.assertIsNone(params["segments"]["layout"])  # LoL 화면 종류 규칙 안 씀
         self.assertEqual(params["characters"]["cast"][0]["tmdb_person_id"], 1)
+        self.assertEqual(params["bundle"]["video_type"], "drama")  # analyzer.json 을 드라마 모양으로
         self.assertNotIn("terms_extra", (start.call_args.args[3] or {}).get("asr", {}))  # LoL 사전 안 넘김
         v = Video.objects.get()
         v.analyze_status = "done"

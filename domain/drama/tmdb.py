@@ -45,10 +45,10 @@ def find_show(query: str) -> dict | None:
     return {"id": hits[0]["id"], "name": hits[0].get("name")} if hits else None
 
 
-def cast_of(show_id: int, limit: int = 30) -> list[dict]:
-    """출연진 (전체 회차 기준, 출연 순서대로)"""
+def cast_of(show_id: int) -> list[dict]:
+    """출연진 전부 (전체 회차 기준, 출연 순서대로). 드라마 출연진은 많지 않아 자르지 않는다"""
     out = []
-    for c in (_get(f"/tv/{show_id}/aggregate_credits").get("cast") or [])[:limit]:
+    for c in (_get(f"/tv/{show_id}/aggregate_credits").get("cast") or []):
         roles = c.get("roles") or [{}]
         out.append({"tmdb_person_id": c["id"], "actor": c.get("name") or "", "role": roles[0].get("character") or "",
                     "photo_url": PHOTO + c["profile_path"] if c.get("profile_path") else "", "order": c.get("order", 0)})
