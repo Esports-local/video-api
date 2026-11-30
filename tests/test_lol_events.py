@@ -4,6 +4,7 @@ from django.test import TestCase
 
 from domain.common.models import Video
 from domain.esport.models import LolGame
+from tests import bundles
 
 EVENTS = [
     {"id": 1, "type": "kill", "team": "blue", "team_name": "T1", "start_sec": 100.0, "end_sec": 100.0,
@@ -19,8 +20,6 @@ LINES = [{"id": 1, "start_sec": 97.0, "end_sec": 99.0, "speaker": None, "languag
          {"id": 2, "start_sec": 300.0, "end_sec": 302.0, "speaker": None, "language": "ko", "text": "구간 밖"}]
 
 
-def stage(name, result, created_at="2026-11-20T00:00:00Z"):
-    return {"schema_version": 1, "stage": name, "episode": "t", "created_at": created_at, "params": {}, "result": result}
 
 CLIPS = [
     {"event_id": 11, "t": 1320.5, "game_time": "15:10", "type": "kill", "team": "red", "killer": "red_jungle",
@@ -43,8 +42,7 @@ class EventsTest(TestCase):
     def setUpTestData(cls):
         cls.v = Video.objects.create(
             title="세트", work_name="t", duration=200.0, analyze_status="done",
-            results={"asr": stage("asr", {"lines": LINES}),
-                     "timeline": stage("timeline", {"events": EVENTS, "teams": {"blue": "T1", "red": "BLG"}})})
+            results=bundles.lol(lines=LINES, timeline_events=EVENTS))
 
 
     def test_events_and_clip(self):
@@ -64,14 +62,13 @@ class EventsClipsTest(TestCase):
     def setUpTestData(cls):
         cls.v = Video.objects.create(
             title="결승", work_name="g", duration=2000.0, analyze_status="done",
-            results={"timeline": stage("timeline", {"events": EVENTS}),
-                     "context": stage("context", {"players": PLAYERS}),
-                     "shorts": stage("shorts", {"candidates": [{"id": "c4", "cuts": ["cut-40", "cut-41"], "start_sec": 1308.1,
+            results=bundles.lol(timeline_events=EVENTS, players=PLAYERS,
+                                shorts={"candidates": [{"id": "c4", "cuts": ["cut-40", "cut-41"], "start_sec": 1308.1,
                                                                 "end_sec": 1342.2, "duration_sec": 34.1, "rank": 1,
                                                                 "title": "듀로의 즉시 복수", "titles": ["듀로의 즉시 복수"],
                                                                 "clip_start_sec": 1313.5, "clip_end_sec": 1336.5,
                                                                 "source": "llm", "warnings": []}],
-                                                "clips": CLIPS})})
+                                                "clips": CLIPS}))
 
     def test_events_from_clips_and_scenes(self):
         body = self.client.get(f"/games/{self.v.id}/events").json()

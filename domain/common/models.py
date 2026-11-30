@@ -1,6 +1,6 @@
 """장르와 상관없는 영상과 분석 결과 저장. api 는 analyzer 가 만든 결과를 저장하고 돌려주기만 한다.
 
-- Video: 영상 하나 (LoL 세트·드라마 회차). analyzer 단계 결과(work/<stage>.json)를 통째로 저장
+- Video: 영상 하나 (LoL 세트·드라마 회차). analyzer 결과(analyzer.json)를 통째로 저장
 - LineReview: 대사 원문 사람 검수 · CutReview / CutAdded: 장면 전환 검수·추가
 장르별 정보는 도메인 모델이 Video 와 1:1 로 붙는다: LoL 은 esport.LolGame(경기·세트·header), 드라마는 drama.DramaEpisode(회차·TMDB)
 """
@@ -16,7 +16,7 @@ class AnalyzeStatus(models.TextChoices):
 
 
 class Video(models.Model):
-    """영상 하나 (언어별로 따로). analyzer 결과(work/<stage>.json)를 통째로 저장한다.
+    """영상 하나 (언어별로 따로). analyzer 결과(analyzer.json)를 통째로 저장한다 (읽기는 domain/common/bundle.py).
 
     스펙 시트의 /games 가 이 모델이다 (주소는 예전 이름 그대로). 테이블도 예전 이름(matches_gamevideo) 그대로.
     """
@@ -33,8 +33,8 @@ class Video(models.Model):
     error = models.TextField(blank=True)  # 마지막 작업이 실패한 이유
     duration = models.FloatField(null=True, blank=True)
     analyze_status = models.CharField(max_length=10, choices=AnalyzeStatus.choices, default=AnalyzeStatus.PENDING)
-    run_log = models.JSONField(default=list, blank=True)  # work/run_log.json
-    results = models.JSONField(default=dict, blank=True)  # {stage: work/<stage>.json 전체}
+    run_log = models.JSONField(default=list, blank=True)  # analyzer.json header.stages [{stage, elapsed_sec}]
+    results = models.JSONField(default=dict, blank=True)  # analyzer.json 전체
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

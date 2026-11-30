@@ -4,7 +4,8 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.exceptions import ApiError, get_or_404
-from domain.common.games.views import _video, _stage
+from domain.common import bundle
+from domain.common.games.views import _video
 from domain.esport.lol import events as lol_events
 from domain.esport.lol.screen import filter_runs, snapshot, static_values
 
@@ -12,7 +13,9 @@ from domain.esport.lol.screen import filter_runs, snapshot, static_values
 @extend_schema(tags=["games"], summary="3. 화면 OCR 구간")
 @api_view(["GET"])
 def game_screen(request, pk: int):
-    r = _stage(_video(pk), "roi_ocr", "화면 분석 결과가 없습니다")
+    r = bundle.header(_video(pk).results).get("screen")
+    if not r:
+        raise ApiError("화면 분석 결과가 없습니다", 404)
     tags = {t for t in request.query_params.get("tag", "").split(",") if t.strip()} or None
     try:
         min_samples = int(request.query_params.get("min_samples", 2))

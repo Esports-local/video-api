@@ -3,6 +3,7 @@
 from django.test import TestCase
 
 from domain.common.models import Video
+from tests import bundles
 
 RUNS = [
     {"tag": "team", "slot": "blue", "kind": "team", "text": "T1", "raw": "T1", "start_sec": 0, "end_sec": 100, "conf": 0.9, "samples": 200},
@@ -17,18 +18,12 @@ LINES = [
 ]
 
 
-def stage(name, result):
-    return {"schema_version": 1, "stage": name, "episode": "t", "params": {}, "result": result}
-
-
 class GamesTest(TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.v = Video.objects.create(
             title="테스트 세트", work_name="t", duration=100.0, analyze_status="done",
-            run_log=[{"stage": "asr", "elapsed_sec": 5.0}],
-            results={"roi_ocr": stage("roi_ocr", {"layout": "x.json", "sample_fps": 2.0, "runs": RUNS}),
-                     "asr": stage("asr", {"lines": LINES})})
+            results=bundles.lol(runs=RUNS, lines=LINES, elapsed={"asr": 5.0}))
 
     def test_list_and_detail(self):
         self.assertEqual(self.client.get("/games").json()[0]["title"], "테스트 세트")
@@ -64,8 +59,12 @@ class GamesTest(TestCase):
         self.assertEqual(len(self.client.get(f"/games/{self.v.id}/lines?from_sec=20").json()), 1)
 
     def test_analysis_and_errors(self):
-        self.assertEqual(self.client.get(f"/games/{self.v.id}/analysis?stage=asr").json()["stage"], "asr")
-        self.assertEqual(self.client.get(f"/games/{self.v.id}/analysis?stage=nope").status_code, 400)
-        r = self.client.get(f"/games/{self.v.id}/analysis?stage=evaluate")
-        self.assertEqual((r.status_code, r.json()), (404, {"error": "evaluate 결과가 없습니다"}))
+        d = self.client.get(f"/games/{self.v.id}/analysis").json()  # analyzer.json 통째로
+        self.assertEqual((d["schema_version"], d["header"]["genre"]), ("2.1.0", "lol"))
+        empty = Video.objects.create(title="빈", work_name="e")
+        r = self.client.get(f"/games/{empty.id}/analysis")
+        self.assertEqual((r.status_code, r.json()), (404, {"error": "분석 결과가 없습니다"}))
+        old = Video.objects.create(title="옛", work_name="o", results={"asr": {"schema_version": 1, "result": {"lines": LINES}}})
+        self.assertEqual(self.client.get(f"/games/{old.id}/analysis").status_code, 404)  # 옛 형식은 결과 없음
+        self.assertEqual(self.client.get(f"/games/{old.id}/lines").status_code, 404)
         self.assertEqual(self.client.get("/games/999").json(), {"error": "영상을 찾을 수 없습니다"})

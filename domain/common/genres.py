@@ -29,8 +29,6 @@ _DRAMA_RUN = ("header", "preprocess", "segments", "asr", "characters")
 DRAMA = Genre("drama", stages=_DRAMA_RUN, runnable=_DRAMA_RUN, default=_DRAMA_RUN)
 
 GENRES: dict[str, Genre] = {g.key: g for g in (LOL, DRAMA)}
-# analyzer 결과 파일 이름 전부 (outputs 가 work/<단계>.json 을 읽는다, 순서 유지·중복 없음)
-ALL_STAGES: list[str] = list(dict.fromkeys(s for g in GENRES.values() for s in g.stages))
 
 
 def of(key: str | None) -> Genre:

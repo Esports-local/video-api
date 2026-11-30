@@ -1,17 +1,17 @@
-"""analyzer 결과 저장(header 포함)과 2번 응답의 경기 정보. api 는 op.gg 를 부르지 않는다."""
+"""analyzer.json 저장(header 포함)과 2번 응답의 경기 정보. api 는 op.gg 를 부르지 않는다."""
 
-import json
 import tempfile
 from pathlib import Path
 
 from django.core.management import CommandError, call_command
 from django.test import TestCase
 
-from domain.common import outputs
+from domain.common import bundle, outputs
 from domain.common.models import Video
 from domain.esport.models import LolGame
+from tests import bundles
 
-# analyzer work/header.json 의 result (pipeline/header.py)
+# analyzer.json header.context (analyzer header 단계 결과, pipeline/header.py)
 HEADER = {
     "match": {"opgg_id": 32706, "name": "Semifinal 1: BLG vs T1", "league": "Worlds", "stage": "Playoffs",
               "year": 2026, "format": "BO5", "set": 2, "patch": "16.22.1", "begin_at": "2026-11-08T22:07:29.000Z",
@@ -31,32 +31,37 @@ HEADER = {
 }
 
 
-def stage(name, result):
-    return {"schema_version": 1, "stage": name, "episode": "t", "params": {}, "result": result}
-
-
 class SaveVideoTest(TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.work = Path(self.tmp.name) / "game_1080" / "work"
-        self.work.mkdir(parents=True)
+        self.out = Path(self.tmp.name) / "game_1080"
+        self.write(bundles.lol())
 
-    def write(self, name, result):
-        (self.work / f"{name}.json").write_text(json.dumps(stage(name, result), ensure_ascii=False), encoding="utf-8")
+    def write(self, data):
+        bundles.write(self.out, data)
 
     def test_header_saved_as_is(self):
-        self.write("header", HEADER)
-        self.write("preprocess", {"duration_sec": 60.0})
-        v = outputs.save_video(self.work, "game_1080", "t", "ko")
-        self.assertEqual((v.lol.header, v.duration, sorted(v.results)), (HEADER, 60.0, ["header", "preprocess"]))
+        self.write(bundles.lol(context=HEADER, duration=60.0, elapsed={"header": 1.5}))
+        v = outputs.save_video(self.out, "game_1080", "t", "ko")
+        self.assertEqual((v.lol.header, v.duration, v.run_log), (HEADER, 60.0, [{"stage": "header", "elapsed_sec": 1.5}]))
+        self.assertEqual(v.results["header"]["genre"], "lol")  # analyzer.json 통째로
 
-        self.write("header", {**{k: {} for k in HEADER}, "players": [], "error": "ConnectError: op.gg"})
-        v = outputs.save_video(self.work, "game_1080", "t", "ko")
-        self.assertEqual(v.lol.header, HEADER)  # analyzer 가 op.gg 에서 못 받으면 이전 헤더를 둔다
+        self.write(bundles.lol(context={}))  # op.gg 에서 못 받으면 analyzer.json 의 context 가 비어 있다
+        v = outputs.save_video(self.out, "game_1080", "t", "ko")
+        self.assertEqual(v.lol.header, HEADER)  # 이전 헤더를 둔다
+
+    def test_old_version_rejected(self):
+        self.write({"schema_version": 1, "header": {"genre": "lol"}, "segments": []})
+        with self.assertRaises(bundle.UnsupportedBundle):
+            outputs.save_video(self.out, "game_1080", "t", "ko")
+        self.write(bundles.lol(version="3.0.0"))  # LoL 앞자리는 2
+        with self.assertRaises(CommandError):
+            call_command("import_outputs", "game_1080", "--outputs-dir", self.tmp.name, stdout=open("/dev/null", "w"))
+        self.assertFalse(Video.objects.exists())
 
     def test_import_outputs_records_match_set(self):
-        self.write("header", HEADER)
+        self.write(bundles.lol(context=HEADER))
         call_command("import_outputs", "game_1080", "--match", "32706", "--set", "2",
                      "--outputs-dir", self.tmp.name, stdout=open("/dev/null", "w"))
         v = Video.objects.get(work_name="game_1080")

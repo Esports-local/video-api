@@ -7,7 +7,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.exceptions import ApiError, get_or_404
-from domain.common import genres
+from domain.common import bundle, genres
 from domain.common.games import analyzer, cuts, jobs, reviews
 from domain.drama.models import DramaEpisode
 from domain.esport.models import LolGame
@@ -22,11 +22,16 @@ def _video(pk: int) -> Video:
     return get_or_404(Video.objects, pk, GAME_NOT_FOUND)
 
 
-def _stage(v: Video, stage: str, message: str) -> dict:
-    data = v.results.get(stage)
-    if not data:
-        raise Http404(message)
-    return data["result"]
+def _done(v: Video) -> set[str]:
+    """analyzer.json 에 결과가 있는 단계 (header.stages)."""
+    return {s["stage"] for s in bundle.header(v.results).get("stages") or []}
+
+
+def _lines(v: Video) -> list[dict]:
+    """analyzer.json 의 대사 (asr 단계가 없으면 404)."""
+    if "asr" not in _done(v):
+        raise Http404("대사 분석 결과가 없습니다")
+    return bundle.lines(v.results)
 
 
 def _teams(v: Video):
@@ -61,13 +66,11 @@ def _match(v: Video):
 
 
 def _stages(v: Video):
-    logged = {x["stage"]: x for x in v.run_log}
+    logged = {x["stage"]: x for x in bundle.header(v.results).get("stages") or []}
     out = []
     for s in genres.of(v.genre).stages:
         if s in logged:
             out.append({"stage": s, "status": "done", "elapsed_sec": logged[s].get("elapsed_sec")})
-        elif s in v.results:
-            out.append({"stage": s, "status": "done", "elapsed_sec": None})
         else:
             out.append({"stage": s, "status": "pending", "elapsed_sec": None})
     return out
@@ -251,8 +254,8 @@ def _float_param(request, name):
 @api_view(["GET"])
 def game_lines(request, pk: int):
     v = _video(pk)
-    lines = _stage(v, "asr", "대사 분석 결과가 없습니다")["lines"]
-    runs = (v.results.get("roi_ocr") or {}).get("result", {}).get("runs", [])
+    lines = _lines(v)
+    runs = (bundle.header(v.results).get("screen") or {}).get("runs") or []
     statics = static_values(runs)
     lo, hi = _float_param(request, "from_sec"), _float_param(request, "to_sec")
     checked = reviews.current(v, lines)
@@ -272,7 +275,7 @@ def game_lines(request, pk: int):
 @api_view(["POST"])
 def game_line_review(request, pk: int, line_id: int):
     v = _video(pk)
-    line = next((x for x in _stage(v, "asr", "대사 분석 결과가 없습니다")["lines"] if x["id"] == line_id), None)
+    line = next((x for x in _lines(v) if x["id"] == line_id), None)
     if line is None:
         raise Http404("대사를 찾을 수 없습니다")
     text, reviewed = request.data.get("text"), request.data.get("reviewed")
@@ -374,14 +377,10 @@ def game_cut_added_remove(request, pk: int, added_id: int):
                      "summary": cuts.summary(trans, cuts.current(v, trans), v.cut_added.count())})
 
 
-@extend_schema(tags=["games"], summary="5. 단계 결과 원본")
+@extend_schema(tags=["games"], summary="5. 분석 결과 원본 (analyzer.json)")
 @api_view(["GET"])
 def game_analysis(request, pk: int):
-    stage = request.query_params.get("stage", "")
-    if stage not in genres.ALL_STAGES:
-        raise ApiError(f"알 수 없는 단계입니다: {stage}")
-    v = _video(pk)
-    data = v.results.get(stage)
+    data = bundle.valid(_video(pk).results)
     if not data:
-        raise Http404(f"{stage} 결과가 없습니다")
+        raise Http404("분석 결과가 없습니다")
     return Response(data)

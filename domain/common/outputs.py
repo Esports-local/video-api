@@ -1,53 +1,53 @@
-"""analyzer 결과 폴더(outputs/<이름>/work/*.json)를 Video 로 저장한다. 가공하지 않고 그대로 넣는다."""
+"""analyzer 결과(outputs/<이름>/analyzer.json)를 Video 로 저장한다. 가공하지 않고 통째로 넣는다.
 
-import json
+api 는 analyzer.json 하나만 읽는다 (단계 파일 work/*.json 은 안 읽음). 읽는 법은 domain/common/bundle.py.
+"""
+
 import os
 from pathlib import Path
 
 from django.db import transaction
 
-from domain.common.genres import ALL_STAGES as STAGES  # 모든 장르의 단계 결과 이름 (work/<단계>.json)
+from domain.common import bundle
 from domain.common.models import AnalyzeStatus, Video
 
 OUTPUTS_ROOT = Path(os.environ.get("ANALYZER_OUTPUTS_IN_CONTAINER", "/outputs"))
 
 
-def work_dir(work_name: str) -> Path:
-    return OUTPUTS_ROOT / work_name / "work"
-
-
-def _read(path: Path):
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+def folder(work_name: str) -> Path:
+    """analyzer 결과 폴더 outputs/<이름> (안에 analyzer.json)."""
+    return OUTPUTS_ROOT / work_name
 
 
 @transaction.atomic
-def save_video(work: Path, work_name: str, title: str, lang: str, lol: dict | None = None, **extra) -> Video:
-    """결과 JSON 을 모두 읽어 저장한다 (같은 work_name 은 덮어씀). extra 는 Video 필드 (video_name 등), lol 은 LoL 경기 정보 (opgg_match·set_number).
+def save_video(out: Path, work_name: str, title: str, lang: str, lol: dict | None = None, **extra) -> Video:
+    """out/analyzer.json 을 읽어 저장한다 (같은 work_name 은 덮어씀). extra 는 Video 필드 (video_name 등), lol 은 LoL 경기 정보 (opgg_match·set_number).
 
-    header.json 은 영상 장르에 따라 옮긴다: LoL 은 esport.LolGame.header (op.gg 에서 못 받았으면(error) 이전 헤더를 둔다),
-    드라마는 drama.Cast·DramaEpisode.tmdb (drama.cast.sync_cast). header 모양이 장르와 맞지 않으면 쓰지 않는다.
+    헤더는 영상 장르에 따라 옮긴다: LoL 은 header.context(op.gg 경기 정보) → esport.LolGame.header (op.gg 에서 못 받았으면 비어 있어 이전 헤더를 둔다),
+    드라마는 header.show·cast → drama.Cast·DramaEpisode.tmdb (drama.cast.sync_cast). analyzer.json 장르가 영상 장르와 다르면 헤더는 쓰지 않는다.
+
+    Raises:
+        bundle.UnsupportedBundle: 옛 형식 analyzer.json (분석을 다시 돌려야 함).
     """
-    from domain.drama.cast import drama_header, sync_cast
+    from domain.drama.cast import sync_cast
 
-    results = {s: d for s in STAGES if (d := _read(work / f"{s}.json")) is not None}
-    pre = (results.get("preprocess") or {}).get("result") or {}
-    header = (results.get("header") or {}).get("result") or {}
+    data = bundle.read(out) or {}
+    h = data.get("header") or {}
     old = Video.objects.filter(work_name=work_name).first()
-    if old and old.results.get("characters") != results.get("characters") and hasattr(old, "faces"):
-        old.faces.all().delete()  # 등장인물을 다시 분석했으면 얼굴 매칭(F1… 사람이 고친 것 포함)을 새 결과로 다시 만든다
-    genre = extra.get("genre") or (old.genre if old else "lol")
-    drama = drama_header(results) if genre == "drama" else None
+    if old and bundle.header(old.results).get("characters") != h.get("characters") and hasattr(old, "faces"):
+        old.faces.all().delete()  # 등장인물을 다시 분석했으면 얼굴 매칭(사람이 고친 것 포함)을 새 결과로 다시 만든다
+    genre = extra.get("genre") or (old.genre if old else None) or h.get("genre") or "lol"
     lol = dict(lol or {})
-    if header and not header.get("error") and genre == "lol" and "show" not in header:
-        lol["header"] = header
+    if genre == "lol" and h.get("genre") == "lol" and h.get("context"):
+        lol["header"] = h["context"]
     video, _ = Video.objects.update_or_create(
         work_name=work_name,
-        defaults={"title": title, "language": lang, "duration": pre.get("duration_sec"),
-                  "run_log": _read(work / "run_log.json") or [], "results": results,
-                  "analyze_status": AnalyzeStatus.DONE if results else AnalyzeStatus.PENDING, **extra})
+        defaults={"title": title, "language": lang, "duration": bundle.duration(data),
+                  "run_log": h.get("stages") or [], "results": data,
+                  "analyze_status": AnalyzeStatus.DONE if data else AnalyzeStatus.PENDING, **extra})
     if lol:
-        from domain.esport.models import LolGame  # header 단계 결과는 LoL 경기 정보
+        from domain.esport.models import LolGame  # LoL 경기 정보
         LolGame.objects.update_or_create(video=video, defaults=lol)
-    if drama is not None:
-        sync_cast(video, drama)
+    if genre == "drama" and h.get("genre") == "drama":
+        sync_cast(video, {"show": h.get("show") or {}, "cast": h.get("cast") or []})
     return video

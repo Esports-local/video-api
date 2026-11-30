@@ -1,6 +1,5 @@
 """영상 등록·분석 실행 (analyzer 호출은 가짜로 바꾼다)."""
 
-import json
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -11,6 +10,7 @@ from core.exceptions import ApiError
 from domain.common.games import jobs
 from domain.common import outputs
 from domain.common.models import Video
+from tests import bundles
 
 SOURCES = [
     {"name": "game_1080.mp4", "size_bytes": 1, "duration_sec": 60.0, "width": 1920, "height": 1080,
@@ -23,9 +23,7 @@ SOURCES = [
 class GameJobTest(TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        work = Path(self.tmp.name) / "game_1080" / "work"
-        work.mkdir(parents=True)
-        (work / "preprocess.json").write_text(json.dumps({"stage": "preprocess", "result": {"duration_sec": 60.0}}))
+        bundles.write(Path(self.tmp.name) / "game_1080", bundles.lol(duration=60.0))
         patches = [mock.patch("domain.common.games.analyzer.list_videos", return_value=SOURCES),
                    mock.patch("domain.common.games.analyzer.start_job", return_value={"status": "running"}),
                    # 실제 analyzer 에 묻지 않게: 기본은 "진행 중"
@@ -70,8 +68,8 @@ class GameJobTest(TestCase):
 
     def test_context_gets_cut_fixes(self):
         from domain.common.models import CutAdded, CutReview
-        seg = {"stage": "segments", "result": {"transitions": [{"id": 1, "start_sec": 10.0, "end_sec": 10.0, "kind": "cut"}]}}
-        v = Video.objects.create(title="t", work_name="game_1080", analyze_status="done", results={"segments": seg})
+        seg = [{"id": 1, "start_sec": 10.0, "end_sec": 10.0, "kind": "cut"}]
+        v = Video.objects.create(title="t", work_name="game_1080", analyze_status="done", results=bundles.lol(transitions=seg))
         CutReview.objects.create(video=v, transition_id=1, start_sec=10.0, kind="cut", verdict="pass",
                                  fix_start_sec=10.5, fix_end_sec=10.5, fix_kind="cut")
         CutAdded.objects.create(video=v, start_sec=30.0, end_sec=30.0, kind="cut")

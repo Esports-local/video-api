@@ -4,6 +4,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.exceptions import ApiError, get_or_404
+from domain.common import bundle
 from domain.common.models import Video
 from domain.drama.models import Cast, DramaEpisode, Face, FaceState
 
@@ -20,17 +21,19 @@ def _state(person, score) -> str:
 
 
 def _load_faces(v: Video):
-    """analyzer characters 단계 결과 → Face (배우를 맞춘 얼굴만). 결과: {"faces": [{id, thumb_url, scene_count, tmdb_person_id, score}]}"""
+    """analyzer.json header.characters → Face. [{id(char-<배우 id>), thumb_url, scene_count, tmdb_person_id, score}]
+    analyzer 가 배우를 맞춘 사람(min_match 0.4 이상)만 넣는다."""
     if v.faces.exists():
         return
-    faces = ((v.results.get("characters") or {}).get("result") or {}).get("faces")
-    if faces is None:
+    h = bundle.header(v.results)
+    if not any(s["stage"] == "characters" for s in h.get("stages") or []):
         raise ApiError("등장인물 분석 결과가 아직 없습니다", 404)
+    faces = h.get("characters") or []
     cast = {c.tmdb_person_id: c for c in v.cast.all()}
     rows = [Face(game=v, face_id=f["id"], thumb_url=f.get("thumb_url") or "", scene_count=f.get("scene_count") or 0,
                  cast=cast.get(f.get("tmdb_person_id")), score=f.get("score"),
                  state=_state(cast.get(f.get("tmdb_person_id")), f.get("score"))) for f in faces]
-    # 배우 사진과 못 맞춘 얼굴(단역·지나가는 사람)은 넣지 않는다. analyzer 결과에는 전부 남아 있어 기준을 바꿔도 다시 분석하지 않는다
+    # 확인 기준(CHECK_SCORE) 아래는 넣지 않는다. 못 맞춘 얼굴(단역)은 analyzer.json 에 없고 analyzer work/characters.json 에만 있다
     Face.objects.bulk_create([f for f in rows if f.state != FaceState.NONE], ignore_conflicts=True)
 
 

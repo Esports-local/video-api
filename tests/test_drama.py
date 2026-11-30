@@ -1,5 +1,4 @@
-"""드라마 등장인물 /games/{id}/characters 와 출연진 옮기기 (analyzer 드라마 header 결과 → Cast, TMDB 는 analyzer 가 부른다)."""
-import json
+"""드라마 등장인물 /games/{id}/characters 와 출연진 옮기기 (analyzer.json 드라마 헤더 → Cast, TMDB 는 analyzer 가 부른다)."""
 import tempfile
 from pathlib import Path
 
@@ -9,19 +8,20 @@ from domain.common.models import Video
 from domain.common.outputs import save_video
 from domain.drama.cast import sync_cast
 from domain.drama.models import Cast, DramaEpisode
+from tests import bundles
 
 CAST = [{"tmdb_person_id": 1, "actor": "배우1", "role": "주인공", "photo_url": None, "order": 0},
         {"tmdb_person_id": 2, "actor": "배우2", "role": "조연", "photo_url": "http://img/2.jpg", "order": 1}]
-HEADER = {"show": {"query": "작품", "episode": 1, "tmdb_id": 9, "name": "작품"}, "cast": CAST, "error": None}
-FACES = [{"id": "F1", "scene_count": 5, "tmdb_person_id": 1, "score": 0.9},
-         {"id": "F2", "scene_count": 3, "tmdb_person_id": 2, "score": 0.42},  # 0.4~0.45 확인 필요
-         {"id": "F3", "scene_count": 1, "tmdb_person_id": None, "score": None}]  # 못 맞춤 → 버림
+SHOW = {"query": "작품", "episode": 1, "tmdb_id": 9, "name": "작품"}
+HEADER = {"show": SHOW, "cast": CAST}
+# analyzer.json header.characters: 배우를 맞춘 사람만 (못 맞춘 단역은 analyzer 가 넣지 않는다)
+CHARS = [{"id": "char-1", "tmdb_person_id": 1, "actor": "배우1", "role": "주인공", "score": 0.9, "scene_count": 5, "thumb_url": None},
+         {"id": "char-2", "tmdb_person_id": 2, "actor": "배우2", "role": "조연", "score": 0.42, "scene_count": 3, "thumb_url": None},  # 0.4~0.45 확인 필요
+         {"id": "char-3", "tmdb_person_id": 3, "actor": "배우3", "role": "", "score": 0.3, "scene_count": 1, "thumb_url": None}]  # 확인 기준 아래 → 버림
 
 
-def write(tmp: str, **stages) -> Path:
-    for name, result in stages.items():
-        (Path(tmp) / f"{name}.json").write_text(json.dumps({"stage": name, "result": result}, ensure_ascii=False))
-    return Path(tmp)
+def write(tmp: str, **kw) -> Path:
+    return bundles.write(Path(tmp), bundles.drama(**kw))
 
 
 class CharactersTest(TestCase):
@@ -29,27 +29,27 @@ class CharactersTest(TestCase):
         self.v = Video.objects.create(title="작품 1화", work_name="d1", genre="drama")
         DramaEpisode.objects.create(video=self.v, episode=1, tmdb_query="작품")
         with tempfile.TemporaryDirectory() as tmp:  # analyzer 결과 저장 (header → Cast)
-            save_video(write(tmp, header=HEADER, characters={"faces": FACES}), "d1", "작품 1화", "ko")
+            save_video(write(tmp, show=SHOW, cast=CAST, characters=CHARS), "d1", "작품 1화", "ko")
         self.v.refresh_from_db()
 
     def test_list_and_states(self):
         r = self.client.get(f"/games/{self.v.id}/characters").json()
         self.assertEqual(r["tmdb"], {"id": 9, "name": "작품", "query": "작품"})
         self.assertEqual([(c["actor"], c["photo_url"]) for c in r["cast"]], [("배우1", None), ("배우2", "http://img/2.jpg")])
-        self.assertEqual([f["state"] for f in r["faces"]], ["auto", "check"])  # 배우를 못 맞춘 F3(단역)은 빠진다
+        self.assertEqual([f["state"] for f in r["faces"]], ["auto", "check"])  # 확인 기준 아래인 char-3 은 빠진다
         self.assertEqual(r["faces"][0]["cast"]["actor"], "배우1")
         self.assertFalse(hasattr(self.v, "lol") and self.v.lol.pk)  # 드라마 header 는 LoL 경기 정보로 안 들어감
 
     def test_review(self):
         r = self.client.get(f"/games/{self.v.id}/characters").json()
         cast1 = r["cast"][0]["id"]
-        ok = self.client.post(f"/games/{self.v.id}/characters/F2", {"cast_id": cast1}, content_type="application/json")
+        ok = self.client.post(f"/games/{self.v.id}/characters/char-2", {"cast_id": cast1}, content_type="application/json")
         self.assertEqual(ok.json()["state"], "fixed")
         self.assertEqual(ok.json()["cast"]["actor"], "배우1")
-        self.assertEqual(self.client.post(f"/games/{self.v.id}/characters/F3", {}, content_type="application/json").status_code, 404)
-        bad = self.client.post(f"/games/{self.v.id}/characters/F9", {}, content_type="application/json")
+        self.assertEqual(self.client.post(f"/games/{self.v.id}/characters/char-3", {}, content_type="application/json").status_code, 404)
+        bad = self.client.post(f"/games/{self.v.id}/characters/char-9", {}, content_type="application/json")
         self.assertEqual(bad.status_code, 404)
-        abc = self.client.post(f"/games/{self.v.id}/characters/F1", {"cast_id": "abc"}, content_type="application/json")
+        abc = self.client.post(f"/games/{self.v.id}/characters/char-1", {"cast_id": "abc"}, content_type="application/json")
         self.assertEqual(abc.status_code, 400)
 
     def test_no_faces_yet(self):
@@ -61,7 +61,7 @@ class CharactersTest(TestCase):
         self.client.get(f"/games/{self.v.id}/characters")
         self.assertEqual(self.v.faces.count(), 2)
         with tempfile.TemporaryDirectory() as tmp:
-            save_video(write(tmp, header=HEADER, characters={"faces": FACES[:1]}), "d1", "작품 1화", "ko")
+            save_video(write(tmp, show=SHOW, cast=CAST, characters=CHARS[:1]), "d1", "작품 1화", "ko")
         self.assertEqual(self.v.faces.count(), 0)  # 결과가 바뀌면 다시 만든다
         self.assertEqual(len(self.client.get(f"/games/{self.v.id}/characters").json()["faces"]), 1)
 
@@ -76,7 +76,7 @@ class HeaderByGenreTest(TestCase):
     def test_lol_video_ignores_drama_header(self):
         v = Video.objects.create(title="lol", work_name="l1", genre="lol")
         with tempfile.TemporaryDirectory() as tmp:
-            save_video(write(tmp, header=HEADER), "l1", "lol", "ko")
+            save_video(write(tmp, show=SHOW, cast=CAST), "l1", "lol", "ko")
         self.assertEqual(Cast.objects.filter(game=v).count(), 0)
         self.assertFalse(DramaEpisode.objects.filter(video=v).exists())
         self.assertFalse(hasattr(Video.objects.get(pk=v.pk), "lol"))  # LoL 경기 정보로도 안 넣음
@@ -84,14 +84,14 @@ class HeaderByGenreTest(TestCase):
     def test_drama_video_ignores_lol_header(self):
         v = Video.objects.create(title="d", work_name="d2", genre="drama")
         with tempfile.TemporaryDirectory() as tmp:
-            save_video(write(tmp, header={"match": {"name": "LCK"}, "players": []}), "d2", "d", "ko")
+            save_video(bundles.write(Path(tmp), bundles.lol(context={"match": {"name": "LCK"}, "players": []})), "d2", "d", "ko")
         self.assertFalse(hasattr(Video.objects.get(pk=v.pk), "lol"))
 
 
 class SyncCastTest(TestCase):
     def setUp(self):
         self.v = Video.objects.create(title="작품 1화", work_name="d1", genre="drama",
-                                      results={"characters": {"result": {"faces": FACES}}})
+                                      results=bundles.drama(characters=CHARS))
         sync_cast(self.v, HEADER)
         self.client.get(f"/games/{self.v.id}/characters")  # Face 만들기
 
@@ -100,7 +100,7 @@ class SyncCastTest(TestCase):
         sync_cast(self.v, {**HEADER, "cast": new_cast})
         self.assertEqual([(c.tmdb_person_id, c.role) for c in Cast.objects.filter(game=self.v)],
                          [(1, "주인공 (고침)"), (3, "")])  # 배우 2 는 빠짐
-        self.assertEqual(self.v.faces.get(face_id="F1").cast.tmdb_person_id, 1)  # 그대로인 배우의 얼굴 매칭은 남음
+        self.assertEqual(self.v.faces.get(face_id="char-1").cast.tmdb_person_id, 1)  # 그대로인 배우의 얼굴 매칭은 남음
 
     def test_new_show_resets(self):
         sync_cast(self.v, {**HEADER, "show": {**HEADER["show"], "tmdb_id": 10, "name": "다른 작품"}})
@@ -108,5 +108,5 @@ class SyncCastTest(TestCase):
         self.assertEqual(DramaEpisode.objects.get(video=self.v).tmdb["name"], "다른 작품")
 
     def test_error_keeps_previous(self):
-        sync_cast(self.v, {"show": {"query": "작품"}, "cast": [], "error": "TMDB 오류 500"})
+        sync_cast(self.v, {"show": {}, "cast": []})  # analyzer 가 TMDB 를 못 쓰면 show 가 비어 있다
         self.assertEqual(Cast.objects.filter(game=self.v).count(), 2)

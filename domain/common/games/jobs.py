@@ -7,7 +7,8 @@ from domain.common.games import analyzer, cuts
 from domain.common.models import AnalyzeStatus, Video
 from domain.esport.models import LolGame, Player
 from domain.esport.lol.lck.teams_ko import TEAMS_KO
-from domain.common.outputs import save_video, work_dir
+from domain.common import bundle
+from domain.common.outputs import folder, save_video
 from domain.common.genres import GENRES
 from domain.drama.models import DramaEpisode
 
@@ -109,8 +110,11 @@ def refresh(v: Video) -> dict | None:
 
 
 def _finish(v: Video, error: str) -> None:
-    """결과 폴더를 다시 읽어 저장한다. error 가 있으면 failed."""
-    saved = save_video(work_dir(v.work_name), v.work_name, v.title, v.language, video_name=v.video_name)
+    """결과 폴더의 analyzer.json 을 다시 읽어 저장한다. error 가 있거나 옛 형식이면 failed."""
+    try:
+        saved = save_video(folder(v.work_name), v.work_name, v.title, v.language, video_name=v.video_name)
+    except bundle.UnsupportedBundle as e:
+        saved, error = v, error or str(e)
     if error:
         saved.analyze_status, saved.error = AnalyzeStatus.FAILED, error
         saved.save(update_fields=["analyze_status", "error"])

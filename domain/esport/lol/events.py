@@ -1,5 +1,6 @@
-"""LoL 경기 이벤트(킬·타워·오브젝트)와 추천 장면. analyzer shorts·context·timeline 단계 결과를 응답 모양으로 옮긴다 (14번)."""
+"""LoL 경기 이벤트(킬·타워·오브젝트)와 추천 장면. analyzer.json 헤더(shorts · players · timeline_events)를 응답 모양으로 옮긴다 (14번)."""
 from core.exceptions import ApiError
+from domain.common import bundle
 from domain.common.models import Video
 
 PRE_SEC, POST_SEC, MAX_PAD = 6.0, 4.0, 15.0
@@ -9,21 +10,22 @@ TYPE_LABEL = {"kill": "킬", "tower": "타워", "objective": "오브젝트"}
 def events(v: Video) -> list[dict]:
     """경기 이벤트 + 숏폼 구간(clip). analyzer shorts 단계 결과가 있으면 그 이벤트별 클립(해설 기준 구간,
     선수 이름·챔피언, 뒤따르는 리플레이)을, 없으면 timeline 이벤트 앞 PRE_SEC·뒤 POST_SEC. 둘 다 없으면 404."""
-    clips = _result(v, "shorts").get("clips")
+    h = bundle.header(v.results)
+    clips = (h.get("shorts") or {}).get("clips")
     if clips:
-        players = _result(v, "context").get("players") or {}
+        players = h.get("players") or {}
         return [_from_clip(c, players) for c in clips]
-    data = v.results.get("timeline")
-    if not data:
+    if not any(s["stage"] == "timeline" for s in h.get("stages") or []):
         raise ApiError("timeline 결과가 없습니다", 404)
-    return [{**e, "clip": clip(e, v.duration, PRE_SEC, POST_SEC)} for e in data["result"]["events"]]
+    return [{**e, "clip": clip(e, v.duration, PRE_SEC, POST_SEC)} for e in h.get("timeline_events") or []]
 
 
 def scenes(v: Video) -> list[dict]:
     """추천 장면 후보 (shorts 단계, 대사로 묶은 장면 중 킬·오브젝트가 있는 live 장면). 없으면 빈 목록."""
-    res = _result(v, "shorts")
+    h = bundle.header(v.results)
+    res = h.get("shorts") or {}
     by_scene: dict[str, list[dict]] = {}
-    players = _result(v, "context").get("players") or {}
+    players = h.get("players") or {}
     for c in res.get("clips") or []:
         if c.get("scene"):
             by_scene.setdefault(c["scene"], []).append(_from_clip(c, players))
@@ -41,10 +43,6 @@ def scenes(v: Video) -> list[dict]:
     return sorted(out, key=lambda s: s["rank"] or 999)
 
 
-
-
-def _result(v: Video, stage: str) -> dict:
-    return ((v.results or {}).get(stage) or {}).get("result") or {}
 
 
 def _who(players: dict, slot: str | None) -> dict | None:

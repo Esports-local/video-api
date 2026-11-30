@@ -6,6 +6,7 @@ from django.test import TestCase
 
 from domain.common import genres
 from domain.common.models import Video
+from tests import bundles
 
 
 class GenresTest(TestCase):
@@ -21,7 +22,7 @@ class GenresTest(TestCase):
 
     def test_detail_stages_follow_genre(self):
         lol = Video.objects.create(title="a", work_name="a")
-        drama = Video.objects.create(title="b", work_name="b", genre="drama", results={"asr": {"result": {}}})
+        drama = Video.objects.create(title="b", work_name="b", genre="drama", results=bundles.drama(lines=[]))
         self.assertEqual(len(self.client.get(f"/games/{lol.id}").json()["stages"]), 9)
         st = {s["stage"]: s["status"] for s in self.client.get(f"/games/{drama.id}").json()["stages"]}
         self.assertEqual(st, {"header": "pending", "preprocess": "pending", "segments": "pending", "asr": "done", "characters": "pending"})

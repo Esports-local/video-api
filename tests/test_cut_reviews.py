@@ -3,16 +3,17 @@
 from django.test import TestCase
 
 from domain.common.models import CutAdded, CutReview, Video
+from tests import bundles
 
-SEGMENTS = {"stage": "segments", "result": {"transitions": [
+TRANSITIONS = [
     {"id": 1, "start_sec": 10.0, "end_sec": 10.0, "kind": "cut"},
     {"id": 2, "start_sec": 20.0, "end_sec": 21.0, "kind": "dissolve"},
-    {"id": 3, "start_sec": 30.0, "end_sec": 32.0, "kind": "wipe"}]}}
+    {"id": 3, "start_sec": 30.0, "end_sec": 32.0, "kind": "wipe"}]
 
 
 class CutReviewTest(TestCase):
     def setUp(self):
-        self.v = Video.objects.create(title="t", work_name="t", results={"segments": SEGMENTS})
+        self.v = Video.objects.create(title="t", work_name="t", results=bundles.lol(transitions=TRANSITIONS))
 
     def post(self, tid, body):
         return self.client.post(f"/games/{self.v.id}/cuts/{tid}/review", body, content_type="application/json")
@@ -30,8 +31,8 @@ class CutReviewTest(TestCase):
 
     def test_stale_after_resegment(self):
         self.post(3, {"verdict": "pass"})
-        seg = {"stage": "segments", "result": {"transitions": [{"id": 3, "start_sec": 31.0, "end_sec": 32.0, "kind": "wipe"}]}}
-        Video.objects.filter(pk=self.v.pk).update(results={"segments": seg})
+        seg = [{"id": 3, "start_sec": 31.0, "end_sec": 32.0, "kind": "wipe"}]
+        Video.objects.filter(pk=self.v.pk).update(results=bundles.lol(transitions=seg))
         body = self.client.get(f"/games/{self.v.id}/cuts/reviews").json()
         self.assertEqual((body["reviews"], body["summary"]["unchecked"]), ([], 1))  # 시각이 바뀐 전환은 다시 검수
 
@@ -43,7 +44,7 @@ class CutReviewTest(TestCase):
 
 class CutFixTest(TestCase):
     def setUp(self):
-        self.v = Video.objects.create(title="t", work_name="t", results={"segments": SEGMENTS})
+        self.v = Video.objects.create(title="t", work_name="t", results=bundles.lol(transitions=TRANSITIONS))
 
     def post(self, path, body):
         return self.client.post(f"/games/{self.v.id}/cuts{path}", body, content_type="application/json")

@@ -3,6 +3,7 @@
 from django.test import TestCase
 
 from domain.common.models import Video, LineReview
+from tests import bundles
 
 LINES = [
     {"id": 1, "start_sec": 10.0, "end_sec": 12.0, "speaker": None, "language": "ko", "text": "캐리아 좋아요"},
@@ -11,7 +12,7 @@ LINES = [
 
 
 def asr(lines):
-    return {"asr": {"schema_version": 1, "stage": "asr", "params": {}, "result": {"lines": lines}}}
+    return bundles.lol(lines=lines)
 
 
 class LineReviewTest(TestCase):

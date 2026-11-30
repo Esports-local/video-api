@@ -2,6 +2,7 @@
 (스펙 19~22번). 수정과 추가는 9번으로 context 를 다시 돌릴 때 analyzer 에 넘겨 숏폼에 반영한다 (job_fixes)."""
 
 from core.exceptions import ApiError
+from domain.common import bundle
 from domain.common.models import CutAdded, CutReview, Video
 
 SAME_SEC = 0.05  # analyzer pipeline/game/cut_fixes.py 의 SAME_SEC 와 같다
@@ -9,8 +10,8 @@ KINDS = ("cut", "dissolve", "wipe")
 
 
 def transitions(v: Video) -> list[dict]:
-    """segments 단계의 전환 목록 (없으면 빈 목록)."""
-    return (((v.results or {}).get("segments") or {}).get("result") or {}).get("transitions") or []
+    """segments 단계의 전환 목록 (analyzer.json header.transitions, 없으면 빈 목록)."""
+    return bundle.header(v.results).get("transitions") or []
 
 
 def current(v: Video, trans: list[dict]) -> dict[int, CutReview]:
