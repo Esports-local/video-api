@@ -1,40 +1,46 @@
-"""드라마 등장인물 /games/{id}/characters (TMDB 는 mock)."""
+"""드라마 등장인물 /games/{id}/characters 와 출연진 옮기기 (analyzer 드라마 header 결과 → Cast, TMDB 는 analyzer 가 부른다)."""
 import json
 import tempfile
 from pathlib import Path
-from unittest import mock
 
 from django.test import TestCase
 
-from core.exceptions import ApiError
-
 from domain.common.models import Video
 from domain.common.outputs import save_video
-from domain.drama.models import DramaEpisode
+from domain.drama.cast import sync_cast
+from domain.drama.models import Cast, DramaEpisode
 
-CAST = [{"tmdb_person_id": 1, "actor": "배우1", "role": "주인공", "photo_url": "", "order": 0},
-        {"tmdb_person_id": 2, "actor": "배우2", "role": "조연", "photo_url": "", "order": 1}]
+CAST = [{"tmdb_person_id": 1, "actor": "배우1", "role": "주인공", "photo_url": None, "order": 0},
+        {"tmdb_person_id": 2, "actor": "배우2", "role": "조연", "photo_url": "http://img/2.jpg", "order": 1}]
+HEADER = {"show": {"query": "작품", "episode": 1, "tmdb_id": 9, "name": "작품"}, "cast": CAST, "error": None}
 FACES = [{"id": "F1", "scene_count": 5, "tmdb_person_id": 1, "score": 0.9},
          {"id": "F2", "scene_count": 3, "tmdb_person_id": 2, "score": 0.42},  # 0.4~0.45 확인 필요
          {"id": "F3", "scene_count": 1, "tmdb_person_id": None, "score": None}]  # 못 맞춤 → 버림
 
 
-@mock.patch("domain.drama.tmdb.cast_of", return_value=CAST)
-@mock.patch("domain.drama.tmdb.find_show", return_value={"id": 9, "name": "작품"})
+def write(tmp: str, **stages) -> Path:
+    for name, result in stages.items():
+        (Path(tmp) / f"{name}.json").write_text(json.dumps({"stage": name, "result": result}, ensure_ascii=False))
+    return Path(tmp)
+
+
 class CharactersTest(TestCase):
     def setUp(self):
-        self.v = Video.objects.create(title="작품 1화", work_name="d1", genre="drama",
-                                      results={"characters": {"result": {"faces": FACES}}})
+        self.v = Video.objects.create(title="작품 1화", work_name="d1", genre="drama")
         DramaEpisode.objects.create(video=self.v, episode=1, tmdb_query="작품")
+        with tempfile.TemporaryDirectory() as tmp:  # analyzer 결과 저장 (header → Cast)
+            save_video(write(tmp, header=HEADER, characters={"faces": FACES}), "d1", "작품 1화", "ko")
+        self.v.refresh_from_db()
 
-    def test_list_and_states(self, *_):
+    def test_list_and_states(self):
         r = self.client.get(f"/games/{self.v.id}/characters").json()
-        self.assertEqual(r["tmdb"]["name"], "작품")
-        self.assertEqual(len(r["cast"]), 2)
+        self.assertEqual(r["tmdb"], {"id": 9, "name": "작품", "query": "작품"})
+        self.assertEqual([(c["actor"], c["photo_url"]) for c in r["cast"]], [("배우1", None), ("배우2", "http://img/2.jpg")])
         self.assertEqual([f["state"] for f in r["faces"]], ["auto", "check"])  # 배우를 못 맞춘 F3(단역)은 빠진다
         self.assertEqual(r["faces"][0]["cast"]["actor"], "배우1")
+        self.assertFalse(hasattr(self.v, "lol") and self.v.lol.pk)  # 드라마 header 는 LoL 경기 정보로 안 들어감
 
-    def test_review(self, *_):
+    def test_review(self):
         r = self.client.get(f"/games/{self.v.id}/characters").json()
         cast1 = r["cast"][0]["id"]
         ok = self.client.post(f"/games/{self.v.id}/characters/F2", {"cast_id": cast1}, content_type="application/json")
@@ -46,81 +52,43 @@ class CharactersTest(TestCase):
         abc = self.client.post(f"/games/{self.v.id}/characters/F1", {"cast_id": "abc"}, content_type="application/json")
         self.assertEqual(abc.status_code, 400)
 
-    def test_tmdb_called_once_and_reload_on_new_query(self, find, cast_of):
-        self.client.get(f"/games/{self.v.id}/characters")
-        self.client.get(f"/games/{self.v.id}/characters")
-        self.assertEqual(find.call_count, 1)  # 같은 검색어면 다시 안 부름
-        self.v.drama.tmdb_query = "다른 작품"
-        self.v.drama.save()
-        self.client.get(f"/games/{self.v.id}/characters")
-        self.assertEqual(find.call_count, 2)  # 검색어가 바뀌면 새로
-
-    def test_no_faces_yet(self, *_):
+    def test_no_faces_yet(self):
         self.v.results = {}
         self.v.save()
         self.assertEqual(self.client.get(f"/games/{self.v.id}/characters").status_code, 404)
 
-    def test_rerun_characters_resets_faces(self, *_):
+    def test_rerun_characters_resets_faces(self):
         self.client.get(f"/games/{self.v.id}/characters")
         self.assertEqual(self.v.faces.count(), 2)
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "characters.json").write_text(json.dumps({"result": {"faces": FACES[:1]}}))
-            save_video(Path(tmp), "d1", "작품 1화", "ko")
+            save_video(write(tmp, header=HEADER, characters={"faces": FACES[:1]}), "d1", "작품 1화", "ko")
         self.assertEqual(self.v.faces.count(), 0)  # 결과가 바뀌면 다시 만든다
         self.assertEqual(len(self.client.get(f"/games/{self.v.id}/characters").json()["faces"]), 1)
 
-    def test_job_gets_cast_photos(self, find, cast_of):
-        from domain.drama.cast import job_cast
-        cast_of.return_value = [{**CAST[0], "photo_url": "http://img/1.jpg"}, CAST[1]]  # 사진 없는 배우는 안 넘김
-        self.assertEqual(job_cast(self.v), [{"tmdb_person_id": 1, "photo_url": "http://img/1.jpg"}])
-        find.side_effect = ApiError("TMDB 키 없음", 503)
-        self.v.drama.tmdb_query = "또 다른"
-        self.v.drama.save()
-        self.assertEqual(job_cast(self.v), [])  # TMDB 를 못 쓰면 얼굴 묶기만
-
-    def test_not_drama(self, *_):
+    def test_not_drama(self):
         lol = Video.objects.create(title="lol", work_name="l1")
         self.assertEqual(self.client.get(f"/games/{lol.id}/characters").status_code, 400)
 
 
-class TmdbCastTest(TestCase):
-    def test_cast_of_takes_everyone(self):
-        from domain.drama import tmdb
-        people = [{"id": i, "name": f"배우{i}", "roles": [{"character": f"역{i}"}], "profile_path": "/p.jpg" if i % 2 else None,
-                   "order": i} for i in range(45)]
-        with mock.patch.object(tmdb, "_get", return_value={"cast": people}):
-            out = tmdb.cast_of(9)
-        self.assertEqual(len(out), 45)  # 30명에서 자르지 않는다
-        self.assertEqual(out[1]["photo_url"], tmdb.PHOTO + "/p.jpg")
-        self.assertEqual(out[0]["photo_url"], "")
+class SyncCastTest(TestCase):
+    def setUp(self):
+        self.v = Video.objects.create(title="작품 1화", work_name="d1", genre="drama",
+                                      results={"characters": {"result": {"faces": FACES}}})
+        sync_cast(self.v, HEADER)
+        self.client.get(f"/games/{self.v.id}/characters")  # Face 만들기
 
+    def test_same_show_keeps_face_links(self):
+        new_cast = [{**CAST[0], "role": "주인공 (고침)"}, {"tmdb_person_id": 3, "actor": "배우3", "role": "", "order": 2}]
+        sync_cast(self.v, {**HEADER, "cast": new_cast})
+        self.assertEqual([(c.tmdb_person_id, c.role) for c in Cast.objects.filter(game=self.v)],
+                         [(1, "주인공 (고침)"), (3, "")])  # 배우 2 는 빠짐
+        self.assertEqual(self.v.faces.get(face_id="F1").cast.tmdb_person_id, 1)  # 그대로인 배우의 얼굴 매칭은 남음
 
-@mock.patch("domain.drama.tmdb.cast_of", return_value=CAST)
-@mock.patch("domain.drama.tmdb.find_show", return_value={"id": 9, "name": "작품"})
-class JobBundleTest(TestCase):
-    def test_bundle_has_show_and_cast(self, *_):
-        from domain.drama.cast import job_bundle
-        v = Video.objects.create(title="작품 3화", work_name="d3", genre="drama")
-        DramaEpisode.objects.create(video=v, episode=3, tmdb_query="작품")
-        b = job_bundle(v)
-        self.assertEqual(b["video_type"], "drama")
-        self.assertEqual(b["show"], {"tmdb_id": 9, "name": "작품", "episode": 3})
-        self.assertEqual(b["cast"][0], {"tmdb_person_id": 1, "actor": "배우1", "role": "주인공", "order": 0})
+    def test_new_show_resets(self):
+        sync_cast(self.v, {**HEADER, "show": {**HEADER["show"], "tmdb_id": 10, "name": "다른 작품"}})
+        self.assertEqual(self.v.faces.count(), 0)
+        self.assertEqual(DramaEpisode.objects.get(video=self.v).tmdb["name"], "다른 작품")
 
-
-class KoreanNamesTest(TestCase):
-    def test_table_applied_on_load_and_after_edit(self):
-        from domain.drama import names_ko
-        from domain.drama.cast import load_cast
-        people = [{"tmdb_person_id": 1, "actor": "Kim A", "role": "Hero", "photo_url": "", "order": 0},
-                  {"tmdb_person_id": 2, "actor": "배우2", "role": "Friend", "photo_url": "", "order": 1}]
-        v = Video.objects.create(title="작품 1화", work_name="k1", genre="drama")
-        DramaEpisode.objects.create(video=v, episode=1, tmdb_query="작품")
-        with mock.patch.dict(names_ko.NAMES_KO, {9: {1: ("김에이", "주인공")}}), \
-             mock.patch("domain.drama.tmdb.find_show", return_value={"id": 9, "name": "작품"}), \
-             mock.patch("domain.drama.tmdb.cast_of", return_value=people):
-            load_cast(v)
-            self.assertEqual([(c.actor, c.role) for c in v.cast.all()], [("김에이", "주인공"), ("배우2", "Friend")])
-            names_ko.NAMES_KO[9][2] = (None, "친구")  # 표만 고치면 TMDB 를 다시 안 불러도 반영
-            load_cast(v)
-        self.assertEqual([(c.actor, c.role) for c in v.cast.all()], [("김에이", "주인공"), ("배우2", "친구")])
+    def test_error_keeps_previous(self):
+        sync_cast(self.v, {"show": {"query": "작품"}, "cast": [], "error": "TMDB 오류 500"})
+        self.assertEqual(Cast.objects.filter(game=self.v).count(), 2)

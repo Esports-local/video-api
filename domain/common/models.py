@@ -1,6 +1,6 @@
 """장르와 상관없는 영상과 분석 결과 저장. api 는 analyzer 가 만든 결과를 저장하고 돌려주기만 한다.
 
-- Video: 영상 하나 (LoL 세트·드라마 회차·예능 회차). analyzer 단계 결과(work/<stage>.json)를 통째로 저장
+- Video: 영상 하나 (LoL 세트·드라마 회차). analyzer 단계 결과(work/<stage>.json)를 통째로 저장
 - LineReview: 대사 원문 사람 검수 · CutReview / CutAdded: 장면 전환 검수·추가
 장르별 정보는 도메인 모델이 Video 와 1:1 로 붙는다: LoL 은 esport.LolGame(경기·세트·header), 드라마는 drama.DramaEpisode(회차·TMDB)
 """
@@ -22,7 +22,7 @@ class Video(models.Model):
     """
 
     title = models.CharField(max_length=200)
-    genre = models.CharField(max_length=10, default="lol")  # lol | drama | variety
+    genre = models.CharField(max_length=10, default="lol")  # lol | drama
     language = models.CharField(max_length=5, default="ko")  # 영상 언어 ko | en
     work_name = models.CharField(max_length=200, unique=True)  # analyzer outputs/<이름> (영상 파일 이름에서 확장자 뺀 것)
     video_name = models.CharField(max_length=300, blank=True)  # analyzer VIDEOS_ROOT 의 원본 파일 이름 (분석 대상)

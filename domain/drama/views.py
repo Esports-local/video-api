@@ -5,8 +5,7 @@ from rest_framework.response import Response
 
 from core.exceptions import ApiError, get_or_404
 from domain.common.models import Video
-from domain.drama.cast import load_cast
-from domain.drama.models import Cast, Face, FaceState
+from domain.drama.models import Cast, DramaEpisode, Face, FaceState
 
 # score 는 analyzer 가 준 배우 사진 ↔ 얼굴 코사인 유사도 (ArcFace, 같은 사람이면 보통 0.3~0.6, 다른 사람은 0.2 아래)
 AUTO_SCORE, CHECK_SCORE = 0.45, 0.4  # 이 이상이면 자동으로 맞춤 / 확인 필요 (analyzer min_match 와 같은 0.4 아래는 못 맞춤)
@@ -50,7 +49,8 @@ def _drama(pk: int) -> Video:
 @api_view(["GET"])
 def game_characters(request, pk: int):
     v = _drama(pk)
-    show = load_cast(v)
+    tmdb = DramaEpisode.of(v).tmdb  # analyzer 드라마 header 결과를 저장할 때 채운다 (drama.cast.sync_cast)
+    show = tmdb if tmdb.get("id") else None
     _load_faces(v)
     return Response({
         "tmdb": show, "cast": [_cast(c) for c in v.cast.all()],

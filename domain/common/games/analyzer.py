@@ -36,9 +36,11 @@ def list_videos() -> list[dict]:
     return _call("GET", "/videos", timeout=120)
 
 
-def start_job(job_id: str, video: str, stages: list[str], params: dict | None = None) -> dict:
-    """POST /jobs — 다른 작업이 돌고 있으면 ApiError 409."""
-    return _call("POST", "/jobs", json={"job_id": job_id, "video": video, "stages": stages, "params": params or {}})
+def start_job(job_id: str, video: str, stages: list[str], genre: str, context: dict, params: dict | None = None) -> dict:
+    """POST /jobs — 장르별 요청 {genre, context} (lol: match·set·terms_extra·cut_fixes, drama: tmdb_query·episode).
+    다른 작업이 돌고 있으면 ApiError 409."""
+    return _call("POST", "/jobs", json={"job_id": job_id, "video": video, "stages": stages, "genre": genre,
+                                        "context": context, "params": params or {}})
 
 
 def get_job(job_id: str) -> dict:

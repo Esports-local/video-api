@@ -174,7 +174,3 @@ MAIN_URL = os.environ.get("MAIN_URL", "http://localhost:8001")
 MAIN_PUBLIC_URL = os.environ.get("MAIN_PUBLIC_URL", "http://localhost:8001")
 API_URL = os.environ.get("API_URL", "http://localhost:8002")
 
-# TMDB (드라마 출연진·배우 사진). v4 읽기 토큰 또는 v3 키 중 하나
-TMDB_TOKEN = os.environ.get("TMDB_ACCESS_TOKEN", "")
-TMDB_LANGUAGE = os.environ.get("TMDB_LANGUAGE", "ko-KR")
-TMDB_API_KEY = os.environ.get("TMDB_API_KEY", "")

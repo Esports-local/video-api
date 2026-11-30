@@ -8,6 +8,7 @@ from domain.common.models import AnalyzeStatus, Video
 from domain.esport.models import LolGame, Player
 from domain.esport.lol.lck.teams_ko import TEAMS_KO
 from domain.common.outputs import save_video, work_dir
+from domain.drama.models import DramaEpisode
 
 
 def source_for(v: Video) -> str:
@@ -38,33 +39,41 @@ def start(v: Video, stages: list[str], params: dict | None = None) -> Video:
     source = next((s for s in analyzer.list_videos() if s["name"] == name), None)
     if source is None or not source["selectable"]:
         raise ApiError(f"분석할 수 없는 영상입니다: {(source or {}).get('reason') or name}")
-    if "header" in stages:  # 경기 정보는 analyzer 가 op.gg 에서 만든다. 경기·세트를 모르면 뺀다
-        lol = LolGame.of(v)
-        if lol.opgg_match and lol.set_number:
-            params = {**(params or {}), "header": {"match": lol.opgg_match, "set": lol.set_number}}
-        else:
-            stages = [s for s in stages if s != "header"]
-            if not stages:
-                raise ApiError("경기 정보(header)를 만들려면 영상에 op.gg 경기 번호와 세트가 있어야 합니다")
-    if "asr" in stages and v.genre == "lol":  # 받아쓰기 고유명사 교정에 LoL 선수·팀 이름 사전 (다른 장르엔 안 넘김)
-        params = {**(params or {}), "asr": {**(params or {}).get("asr", {}), "terms_extra": terms_extra()}}
-    if "segments" in stages and v.genre != "lol":  # 화면 종류 규칙(레이아웃)은 LoL 중계용 → 장면 나누기만
-        params = {**(params or {}), "segments": {**(params or {}).get("segments", {}), "layout": None}}
-    if "characters" in stages and v.genre == "drama":  # 얼굴을 TMDB 배우 사진과 맞추도록 출연진을 넘긴다
-        from domain.drama.cast import job_cast
-        params = {**(params or {}), "characters": {**(params or {}).get("characters", {}), "cast": job_cast(v)}}
-    if v.genre == "drama":  # analyzer.json 을 드라마 모양으로 (헤더: 작품·출연진·등장인물 / 바디: 장면)
-        from domain.drama.cast import job_bundle
-        params = {**(params or {}), "bundle": job_bundle(v)}
-    else:
-        params = {**(params or {}), "bundle": {"video_type": v.genre or "lol"}}
-    if "context" in stages:  # 사람이 고친 컷(19~22번)으로 구간을 다시 나눈다 → shorts 에 반영
-        params = {**(params or {}), "context": {**(params or {}).get("context", {}), "cut_fixes": cuts.job_fixes(v)}}
+    genre = v.genre or "lol"
+    stages, context = (_drama_context if genre == "drama" else _lol_context)(v, stages)
     job_id = f"game{v.id}-{int(time.time())}"
-    analyzer.start_job(job_id, name, stages, params)
+    analyzer.start_job(job_id, name, stages, genre, context, params)
     v.job_id, v.error, v.analyze_status = job_id, "", AnalyzeStatus.RUNNING
     v.save(update_fields=["job_id", "error", "analyze_status", "updated_at"])
     return v
+
+
+def _lol_context(v: Video, stages: list[str]) -> tuple[list[str], dict]:
+    """LoL 요청 context {match, set, terms_extra, cut_fixes}. 경기·세트를 모르면 header 단계를 뺀다
+    (경기 정보는 analyzer 가 op.gg 에서 만든다)."""
+    lol, context = LolGame.of(v), {}
+    if lol.opgg_match and lol.set_number:
+        context.update(match=lol.opgg_match, set=lol.set_number)
+    elif "header" in stages:
+        stages = [s for s in stages if s != "header"]
+        if not stages:
+            raise ApiError("경기 정보(header)를 만들려면 영상에 op.gg 경기 번호와 세트가 있어야 합니다")
+    if "asr" in stages:  # 받아쓰기 고유명사 교정에 선수·팀 이름 사전
+        context["terms_extra"] = terms_extra()
+    if "context" in stages:  # 사람이 고친 컷(19~22번)으로 구간을 다시 나눈다 → shorts 에 반영
+        context["cut_fixes"] = cuts.job_fixes(v)
+    return stages, context
+
+
+def _drama_context(v: Video, stages: list[str]) -> tuple[list[str], dict]:
+    """드라마 요청 context {tmdb_query, episode}. 작품·출연진·배우 사진·이름 교정은 analyzer 의 드라마 header 단계가
+    TMDB 로 만든다. 작품 이름을 모르면 header 단계를 뺀다 (얼굴 묶기·받아쓰기만)."""
+    ep = DramaEpisode.of(v)
+    if not ep.tmdb_query and "header" in stages:
+        stages = [s for s in stages if s != "header"]
+        if not stages:
+            raise ApiError("드라마 헤더(header)를 만들려면 작품 이름(tmdb_query)이 있어야 합니다")
+    return stages, {"tmdb_query": ep.tmdb_query or None, "episode": ep.episode}
 
 
 def terms_extra() -> list[dict]:

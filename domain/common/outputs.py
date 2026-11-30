@@ -24,16 +24,20 @@ def _read(path: Path):
 def save_video(work: Path, work_name: str, title: str, lang: str, lol: dict | None = None, **extra) -> Video:
     """결과 JSON 을 모두 읽어 저장한다 (같은 work_name 은 덮어씀). extra 는 Video 필드 (video_name 등), lol 은 LoL 경기 정보 (opgg_match·set_number).
 
-    header.json 은 esport.LolGame.header 에도 넣는다. analyzer 가 op.gg 에서 못 받았으면(error) 이전 헤더를 둔다.
+    header.json 은 장르에 따라 옮긴다: LoL 은 esport.LolGame.header (op.gg 에서 못 받았으면(error) 이전 헤더를 둔다),
+    드라마(header 에 show 가 있음)는 drama.Cast·DramaEpisode.tmdb (drama.cast.sync_cast).
     """
+    from domain.drama.cast import drama_header, sync_cast
+
     results = {s: d for s in STAGES if (d := _read(work / f"{s}.json")) is not None}
     pre = (results.get("preprocess") or {}).get("result") or {}
     header = (results.get("header") or {}).get("result") or {}
     old = Video.objects.filter(work_name=work_name).first()
     if old and old.results.get("characters") != results.get("characters") and hasattr(old, "faces"):
         old.faces.all().delete()  # 등장인물을 다시 분석했으면 얼굴 매칭(F1… 사람이 고친 것 포함)을 새 결과로 다시 만든다
+    drama = drama_header(results)
     lol = dict(lol or {})
-    if header and not header.get("error"):
+    if header and not header.get("error") and drama is None:
         lol["header"] = header
     video, _ = Video.objects.update_or_create(
         work_name=work_name,
@@ -43,4 +47,6 @@ def save_video(work: Path, work_name: str, title: str, lang: str, lol: dict | No
     if lol:
         from domain.esport.models import LolGame  # header 단계 결과는 LoL 경기 정보
         LolGame.objects.update_or_create(video=video, defaults=lol)
+    if drama is not None:
+        sync_cast(video, drama)
     return video

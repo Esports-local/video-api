@@ -50,6 +50,9 @@ services:
         required: false
     environment:
       VIDEOS_ROOT: /data
+      TMDB_ACCESS_TOKEN: ${TMDB_ACCESS_TOKEN:-}  # 드라마 header 단계 (이 폴더 .env 에서 읽음)
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      TMDB_LANGUAGE: ${TMDB_LANGUAGE:-ko-KR}
     ports:
       - "127.0.0.1:8001:8001"  # 원본 영상을 내주므로 이 컴퓨터에서만 (GET /videos/{name}/file)
     volumes:

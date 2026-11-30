@@ -51,8 +51,9 @@ class GameJobTest(TestCase):
         v = Video.objects.get()
         self.assertEqual((v.lol.opgg_match, v.lol.set_number), (32706, 2))
         args = self.mocks[1].call_args.args
-        self.assertEqual((args[2], args[3]["header"]), (["header", "asr"], {"match": 32706, "set": 2}))
-        extra = args[3]["asr"]["terms_extra"]  # 받아쓰기 교정에 선수·팀 이름 사전
+        self.assertEqual((args[2], args[3]), (["header", "asr"], "lol"))  # LoL 요청
+        self.assertEqual((args[4]["match"], args[4]["set"]), (32706, 2))
+        extra = args[4]["terms_extra"]  # 받아쓰기 교정에 선수·팀 이름 사전
         self.assertIn({"text": "젠지", "kind": "team", "name": "GEN"}, extra)
         Video.objects.update(analyze_status="done")
         bad = self.client.post("/games", {**body, "set": "x"}, content_type="application/json")
@@ -76,8 +77,8 @@ class GameJobTest(TestCase):
         CutAdded.objects.create(video=v, start_sec=30.0, end_sec=30.0, kind="cut")
         r = self.client.post(f"/games/{v.id}/analyze", {"stages": ["context", "shorts"]}, content_type="application/json")
         self.assertEqual(r.status_code, 202)
-        params = self.mocks[1].call_args.args[3]
-        self.assertEqual(params["context"]["cut_fixes"], [
+        context = self.mocks[1].call_args.args[4]
+        self.assertEqual(context["cut_fixes"], [
             {"transition_id": 1, "orig_start_sec": 10.0, "orig_kind": "cut", "start_sec": 10.5, "end_sec": 10.5, "kind": "cut"},
             {"transition_id": None, "start_sec": 30.0, "end_sec": 30.0, "kind": "cut"}])
 
@@ -141,19 +142,15 @@ class GenreJobTest(TestCase):
     def post(self, **body):
         return self.client.post("/games", {"video": "game_1080.mp4", **body}, content_type="application/json")
 
-    @mock.patch("domain.drama.tmdb.find_show", return_value=None)  # job_bundle 이 TMDB 를 실제로 부르지 않게
-    @mock.patch("domain.drama.cast.job_cast", return_value=[{"tmdb_person_id": 1, "photo_url": "http://img/1.jpg"}])
-    def test_drama_defaults_and_keeps_genre(self, *_):
+    def test_drama_defaults_and_keeps_genre(self):
         start = self.mocks[1]
         r = self.post(genre="drama", episode=1, tmdb_query="작품")
         self.assertEqual(r.status_code, 201)
-        drama_stages = ["preprocess", "segments", "asr", "characters"]
-        self.assertEqual(start.call_args.args[2], drama_stages)
-        params = start.call_args.args[3]
-        self.assertIsNone(params["segments"]["layout"])  # LoL 화면 종류 규칙 안 씀
-        self.assertEqual(params["characters"]["cast"][0]["tmdb_person_id"], 1)
-        self.assertEqual(params["bundle"]["video_type"], "drama")  # analyzer.json 을 드라마 모양으로
-        self.assertNotIn("terms_extra", (start.call_args.args[3] or {}).get("asr", {}))  # LoL 사전 안 넘김
+        drama_stages = ["header", "preprocess", "segments", "asr", "characters"]
+        args = start.call_args.args
+        self.assertEqual(args[2], drama_stages)
+        # 드라마 요청: 작품 이름·회차만. 출연진·배우 사진·이름 교정·장면 나누기 설정은 analyzer 가 장르로 정한다
+        self.assertEqual((args[3], args[4]), ("drama", {"tmdb_query": "작품", "episode": 1}))
         v = Video.objects.get()
         v.analyze_status = "done"
         v.save()
@@ -165,6 +162,13 @@ class GenreJobTest(TestCase):
         self.post()  # genre 없이 다시 올림 → 드라마 그대로
         v.refresh_from_db()
         self.assertEqual((v.genre, v.drama.episode, v.drama.tmdb_query), ("drama", 1, "작품"))
+
+    def test_drama_without_title_skips_header(self):
+        start = self.mocks[1]
+        self.assertEqual(self.post(genre="drama", episode=2).status_code, 201)
+        args = start.call_args.args
+        self.assertEqual(args[2], ["preprocess", "segments", "asr", "characters"])  # 작품 이름을 모르면 header 는 뺀다
+        self.assertEqual(args[4], {"tmdb_query": None, "episode": 2})
 
     def test_bad_drama_fields(self):
         for body in ({"episode": -1}, {"episode": 1.5}, {"tmdb_query": 123}, {"tmdb_query": "x" * 201}):
