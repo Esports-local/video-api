@@ -68,8 +68,9 @@ def _lol_context(v: Video, stages: list[str]) -> tuple[list[str], dict]:
 
 
 def _drama_context(v: Video, stages: list[str]) -> tuple[list[str], dict]:
-    """드라마 요청 context {tmdb_query, episode}. 작품·출연진·배우 사진·이름 교정은 analyzer 의 드라마 header 단계가
-    TMDB 로 만든다. 작품 이름을 모르면 header 단계를 뺀다 (얼굴 묶기·받아쓰기만)."""
+    """드라마 요청 context {tmdb_query, episode, cut_fixes}. 작품·출연진·배우 사진·이름 교정은 analyzer 의 드라마 header 단계가
+    TMDB 로 만든다. 작품 이름을 모르면 header 단계를 뺀다 (얼굴 묶기·받아쓰기만).
+    highlights 를 돌리면 사람이 고친 컷(19~22번)을 같이 넘긴다 → 추천 장면 경계·analyzer.json 장면 (LoL 의 context 와 같은 역할)."""
     ep = DramaEpisode.of(v)
     if ep.tmdb_query and ep.tmdb.get("query") != ep.tmdb_query and "header" not in stages:
         stages = ["header", *stages]  # 작품 이름이 바뀌었으면 출연진부터 다시 (안 그러면 예전 작품 배우 사진으로 맞춘다)
@@ -77,7 +78,10 @@ def _drama_context(v: Video, stages: list[str]) -> tuple[list[str], dict]:
         stages = [s for s in stages if s != "header"]
         if not stages:
             raise ApiError("드라마 헤더(header)를 만들려면 작품 이름(tmdb_query)이 있어야 합니다")
-    return stages, {"tmdb_query": ep.tmdb_query or None, "episode": ep.episode}
+    context = {"tmdb_query": ep.tmdb_query or None, "episode": ep.episode}
+    if "highlights" in stages:
+        context["cut_fixes"] = cuts.job_fixes(v)
+    return stages, context
 
 
 def terms_extra() -> list[dict]:

@@ -80,6 +80,21 @@ class GameJobTest(TestCase):
             {"transition_id": 1, "orig_start_sec": 10.0, "orig_kind": "cut", "start_sec": 10.5, "end_sec": 10.5, "kind": "cut"},
             {"transition_id": None, "start_sec": 30.0, "end_sec": 30.0, "kind": "cut"}])
 
+    def test_drama_highlights_gets_cut_fixes(self):
+        """드라마도 고친 컷을 넘긴다: highlights 를 돌릴 때 (LoL 은 context)."""
+        from domain.common.models import CutReview
+        seg = [{"id": 1, "start_sec": 10.0, "end_sec": 10.0, "kind": "cut"}]
+        v = Video.objects.create(title="t", work_name="game_1080", analyze_status="done", genre="drama",
+                                 results=bundles.drama(transitions=seg))
+        CutReview.objects.create(video=v, transition_id=1, start_sec=10.0, kind="cut", removed=True)
+        r = self.client.post(f"/games/{v.id}/analyze", {"stages": ["highlights"]}, content_type="application/json")
+        self.assertEqual(r.status_code, 202)
+        context = self.mocks[1].call_args.args[4]
+        self.assertEqual(context["cut_fixes"], [{"transition_id": 1, "orig_start_sec": 10.0, "orig_kind": "cut", "removed": True}])
+        Video.objects.filter(pk=v.pk).update(analyze_status="done")
+        self.client.post(f"/games/{v.id}/analyze", {"stages": ["asr"]}, content_type="application/json")
+        self.assertNotIn("cut_fixes", self.mocks[1].call_args.args[4])  # highlights 를 안 돌리면 안 넘김
+
     def test_create_start_and_finish(self):
         r = self.client.post("/games", {"video": "game_1080.mp4", "title": "테스트", "language": "ko"},
                              content_type="application/json")
@@ -148,7 +163,7 @@ class GenreJobTest(TestCase):
         args = start.call_args.args
         self.assertEqual(args[2], drama_stages)
         # 드라마 요청: 작품 이름·회차만. 출연진·배우 사진·이름 교정·장면 나누기 설정은 analyzer 가 장르로 정한다
-        self.assertEqual((args[3], args[4]), ("drama", {"tmdb_query": "작품", "episode": 1}))
+        self.assertEqual((args[3], args[4]), ("drama", {"tmdb_query": "작품", "episode": 1, "cut_fixes": []}))
         v = Video.objects.get()
         v.analyze_status = "done"
         v.save()
@@ -166,7 +181,7 @@ class GenreJobTest(TestCase):
         self.assertEqual(self.post(genre="drama", episode=2).status_code, 201)
         args = start.call_args.args
         self.assertEqual(args[2], ["preprocess", "segments", "asr", "characters", "highlights"])  # 작품 이름을 모르면 header 는 뺀다
-        self.assertEqual(args[4], {"tmdb_query": None, "episode": 2})
+        self.assertEqual(args[4], {"tmdb_query": None, "episode": 2, "cut_fixes": []})
 
     def test_title_change_adds_header(self):  # 코드 리뷰 7번
         from domain.drama.models import DramaEpisode
