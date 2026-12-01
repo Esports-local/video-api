@@ -14,8 +14,7 @@ LoL 중계 분석 → 숏폼 프로젝트의 **백엔드 (Django + DRF)**. 세�
 ui → api → analyzer 순서로만 부른다. 세 레포를 같이 띄우는 `docker-compose.yml`이 이 레포에 있다.
 
 ## 기준 문서
-- 전체 계획·결정: [video-analyzer/docs/PLAN.md](https://github.com/Esports-local/video-analyzer/blob/main/docs/PLAN.md)
-- **ui → api 엔드포인트 스펙: 구글 스펙 시트 `spec_sheet_lol`** (링크는 PLAN.md 6장). 엔드포인트마다 번호가 있고 코드의 `@extend_schema(summary="N. ...")`와 같다
+- **ui → api 엔드포인트 스펙: 구글 스펙 시트 `spec_sheet_lol`** ([링크](https://docs.google.com/spreadsheets/d/1ktzJNw1eFwdPfRUiwNkzmhVgz8ZyxqiYMk721m9E6C8)). 엔드포인트마다 번호가 있고 코드의 `@extend_schema(summary="N. ...")`와 같다
 - 실제 요청·응답 모양: OpenAPI http://localhost:8002/api/docs/
 - 작업 규칙(스킬, 구조, 커밋): [`CLAUDE.md`](CLAUDE.md)
 
@@ -52,5 +51,3 @@ docker compose exec api python manage.py import_outputs <결과 이름> --match 
 ```
 - `import_outputs`: analyzer 결과 폴더(`ANALYZER_OUTPUTS`, 기본 `../video-analyzer/outputs`)를 세트 영상으로 저장한다
 - 브라우저가 analyzer 영상에 닿는 주소는 `MAIN_PUBLIC_URL`(기본 `http://localhost:8001`), compose 안 주소 `MAIN_URL`과 다르다
-
-이전 주제(드라마 스토리 예측)는 `drama` 브랜치.

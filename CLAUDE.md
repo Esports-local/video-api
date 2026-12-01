@@ -1,8 +1,7 @@
 # video-api — 백엔드 (Django + DRF)
 
-> 프로젝트 전체 구성과 결정 사항은 **`../video-analyzer/docs/PLAN.md`가 기준**이다.
-> **ui → api 스펙은 구글 스펙 시트 spec_sheet_lol이 기준** (링크는 PLAN.md 6장). 스펙과 다르게 구현해야 하면 먼저 사용자에게 확인한다. 스펙을 이 파일에 복사하지 않는다.
-> 드라마 스토리 예측 버전(작품·회차·예측)은 `drama` 브랜치에만 있다. main 은 도메인별 폴더 (모델 이름 `GameVideo` → `Video`) `domain/` (common · esport/lol · drama) 로 나눈다. (스킬 사용·평가용 `skills` 앱은 별개)
+> **ui → api 스펙은 구글 스펙 시트 spec_sheet_lol이 기준** (https://docs.google.com/spreadsheets/d/1ktzJNw1eFwdPfRUiwNkzmhVgz8ZyxqiYMk721m9E6C8). 스펙과 다르게 구현해야 하면 먼저 사용자에게 확인한다. 스펙을 이 파일에 복사하지 않는다.
+> 도메인별 폴더 `domain/` (common · esport/lol · drama) 로 나눈다 (모델 이름 `Video`). (스킬 사용·평가용 `skills` 앱은 별개)
 
 ## 스킬 먼저 (esports-dev 플러그인)
 아래 작업은 코드를 보거나 명령을 치기 전에 해당 스킬을 먼저 부른다. 이 문서의 구조·명령만 보고 바로 하면 스킬에 적힌 순서와 같이 고칠 곳(스펙 시트, ui·analyzer)을 빠뜨린다.
