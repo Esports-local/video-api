@@ -282,6 +282,7 @@ def game_lines(request, pk: int):
         mid = (line["start_sec"] + line["end_sec"]) / 2
         out.append({"id": line["id"], "start_sec": line["start_sec"], "end_sec": line["end_sec"],
                     "language": line.get("language"), "text": line["text"],
+                    "subtitle": line.get("subtitle"),  # 드라마: 한국어가 아닌 대사의 화면 한국어 자막 (없으면 null)
                     "screen": drama(line) if drama else snapshot(runs, mid, statics) if runs else {},
                     "review": reviews.as_json(checked.get(line["id"]))})
     return Response(out)

@@ -65,6 +65,23 @@ class CharactersTest(TestCase):
         self.assertEqual(self.v.faces.count(), 0)  # 결과가 바뀌면 다시 만든다
         self.assertEqual(len(self.client.get(f"/games/{self.v.id}/characters").json()["faces"]), 1)
 
+    def test_appearances(self):
+        """인물별 등장 구간: 얼굴이 나온 장면을 4초 안이면 잇고(사이 반응 숏 포함), 2초 아래는 버린다."""
+        from domain.drama.appearances import appearances
+        cut = lambda a, b, who: {"type": "cut", "children": [], "fields": {"from_sec": a, "to_sec": b, "characters": who}}
+        data = bundles.drama(lines=[{"id": 1, "start_sec": 1.0, "end_sec": 2.0, "text": "안녕"},
+                                    {"id": 2, "start_sec": 7.0, "end_sec": 8.0, "text": "응"}])
+        data["segments"] = [cut(0, 5, ["char-1"]), cut(5, 8, ["char-2"]), cut(8, 12, ["char-1"]),   # 사이 3초 → 이음
+                            cut(12, 30, []), cut(30, 31, ["char-1"]),                             # 1초 → 버림
+                            cut(31, 40, ["char-2"])]
+        data["segments"][0]["children"] = [{"id": "line-1", "type": "line", "fields": {"from_sec": 1.0, "to_sec": 2.0, "text": "안녕", "speaker": "char-1"}}]
+        data["segments"][1]["children"] = [{"id": "line-2", "type": "line", "fields": {"from_sec": 7.0, "to_sec": 8.0, "text": "응"}}]
+        got = appearances(data)
+        self.assertEqual(got["char-1"], [{"start_sec": 0, "end_sec": 12, "lines": 2, "speaks": 1, "text": "안녕"}])
+        self.assertEqual([(s["start_sec"], s["end_sec"]) for s in got["char-2"]], [(5, 8), (31, 40)])
+        r = self.client.get(f"/games/{self.v.id}/characters").json()
+        self.assertIn("scenes", r["faces"][0])
+
     def test_lines_show_speaker(self):
         """드라마 대사의 화면 정보: 말한 사람·화면 인물 이름 (다시 분석하지 않고 analyzer.json 에 있는 칸)."""
         data = bundles.drama(

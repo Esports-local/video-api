@@ -79,7 +79,7 @@ def _drama_context(v: Video, stages: list[str]) -> tuple[list[str], dict]:
         if not stages:
             raise ApiError("드라마 헤더(header)를 만들려면 작품 이름(tmdb_query)이 있어야 합니다")
     context = {"tmdb_query": ep.tmdb_query or None, "episode": ep.episode}
-    if "highlights" in stages:
+    if "vlm" in stages or "highlights" in stages:  # 컷을 쓰는 단계 (컷 설명 · 추천 장면)
         context["cut_fixes"] = cuts.job_fixes(v)
     return stages, context
 

@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from core.exceptions import ApiError, get_or_404
 from domain.common import bundle
 from domain.common.models import Video
+from domain.drama.appearances import appearances
 from domain.drama.models import Cast, DramaEpisode, Face, FaceState
 
 # score 는 analyzer 가 준 배우 사진 ↔ 얼굴 코사인 유사도 (ArcFace, 같은 사람이면 보통 0.3~0.6, 다른 사람은 0.2 아래)
@@ -48,17 +49,22 @@ def _drama(pk: int) -> Video:
     return v
 
 
-@extend_schema(tags=["drama"], summary="23. 등장인물 (영상 얼굴 ↔ TMDB 출연진)")
+@extend_schema(tags=["drama"], summary="23. 등장인물 (영상 얼굴 ↔ TMDB 출연진) + 인물별 등장 구간 scenes + 장면별 얼굴 samples")
 @api_view(["GET"])
 def game_characters(request, pk: int):
     v = _drama(pk)
     tmdb = DramaEpisode.of(v).tmdb  # analyzer 드라마 header 결과를 저장할 때 채운다 (drama.cast.sync_cast)
     show = tmdb if tmdb.get("id") else None
     _load_faces(v)
+    seen = appearances(v.results)  # 인물 숏폼 재료: 얼굴이 나온 장면을 이은 구간
+    # 얼굴 연결 확인용: 장면마다 그 사람으로 묶인 얼굴 한 장 (analyzer.json 3.4.0, 예전 결과면 [])
+    samples = {c["id"]: c.get("samples") or [] for c in bundle.header(v.results).get("characters") or []}
     return Response({
         "tmdb": show, "cast": [_cast(c) for c in v.cast.all()],
         "faces": [{"id": f.face_id, "thumb_url": f.thumb_url or None, "scene_count": f.scene_count,
-                   "score": f.score, "state": f.state, "cast": _cast(f.cast)} for f in v.faces.select_related("cast")]})
+                   "score": f.score, "state": f.state, "cast": _cast(f.cast), "scenes": seen.get(f.face_id, []),
+                   "samples": samples.get(f.face_id, [])}
+                  for f in v.faces.select_related("cast")]})
 
 
 @extend_schema(tags=["drama"], summary="24. 등장인물 고치기 (cast_id 없으면 지금 배우로 확정)")
