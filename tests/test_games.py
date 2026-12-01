@@ -32,7 +32,6 @@ class GamesTest(TestCase):
         status = {s["stage"]: (s["status"], s["elapsed_sec"]) for s in d["stages"]}
         self.assertEqual(status["asr"], ("done", 5.0))
         self.assertEqual(status["roi_ocr"], ("done", None))
-        self.assertEqual(status["evaluate"], ("pending", None))
         self.assertIsNone(d["video_url"])  # 원본 파일 이름을 모르면 재생 주소 없음
 
     def test_video_url(self):
@@ -45,10 +44,8 @@ class GamesTest(TestCase):
         d = self.client.get(f"/games/{part.id}").json()
         self.assertEqual((d["video"], d["video_url"]), (None, "http://localhost:8001/videos/lck_final.mp4/file"))
 
-    def test_screen_filters_noise(self):
-        runs = self.client.get(f"/games/{self.v.id}/screen?tag=kda,player_name").json()["runs"]
-        self.assertEqual([r["text"] for r in runs], ["ON", "JON"])  # 1장짜리 10/0/0 은 빠짐
-        self.assertEqual(self.client.get(f"/games/{self.v.id}/screen?min_samples=x").status_code, 400)
+    def test_screen_endpoint_removed(self):
+        self.assertEqual(self.client.get(f"/games/{self.v.id}/screen").status_code, 404)  # 3번은 12-01 뺌
 
     def test_lines_with_screen(self):
         lines = self.client.get(f"/games/{self.v.id}/lines").json()

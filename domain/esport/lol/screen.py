@@ -4,11 +4,6 @@ STATIC_TAGS = ("team", "player_name", "standing")  # 경기 내내 같은 값
 SNAPSHOT_TAGS = ("game_time", "team", "team_kills", "player_name", "kda")
 
 
-def filter_runs(runs: list[dict], tags: set[str] | None = None, min_samples: int = 2) -> list[dict]:
-    """tag 와 샘플 수로 거른다 (min_samples 미만은 화면 전환 순간의 잡음)."""
-    return [r for r in runs if r["samples"] >= min_samples and (not tags or r["tag"] in tags)]
-
-
 def static_values(runs: list[dict]) -> dict[str, dict[str, str]]:
     """팀·선수 이름처럼 안 바뀌는 값: 영역마다 화면에 가장 오래 떠 있던 값."""
     dur: dict[tuple, float] = {}

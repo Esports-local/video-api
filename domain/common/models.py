@@ -144,3 +144,16 @@ class Short(models.Model):
 
     def __str__(self):
         return f"{self.video.work_name} {self.key} ({self.status})"
+
+
+class GenreDef(models.Model):
+    """analyzer GET /genres 를 받아 둔 장르 정의 (12-01: 장르별 단계의 기준은 analyzer pipeline/genres.py 하나).
+    analyzer 가 꺼져 있어도 마지막으로 받은 값으로 영상 상세·단계 검사가 된다 (domain/common/genres.py)."""
+
+    key = models.CharField(max_length=20, primary_key=True)  # lol · drama
+    stages = models.JSONField(default=list)                  # 실행 순서
+    order = models.IntegerField(default=0)                   # analyzer 응답 순서 (ui 장르 탭 순서)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["order"]

@@ -23,7 +23,7 @@ ui → api → analyzer 순서로만 부른다. 세 레포를 같이 띄우는 `
 |---|---|---|
 | 영상 · 분석 (장르 공통) | `/games`, `/games/{id}`, `/analyze`, `/cancel`, `/sources`, `/lines`, `/analysis` | `domain/common/games/` |
 | 사람 검수 | 대사 `/lines/{line_id}/review`, 장면 전환 `/cuts/reviews` · `/cuts/{transition_id}/review`(통과·불통 + 수정) · `/cuts`(추가) · `/cuts/added/{id}/remove`. 고친 컷은 `/analyze`로 context 를 돌릴 때 analyzer 에 넘어가 장면 구간에 반영 | `domain/common/games/` |
-| LoL 화면 · 이벤트 · 추천 장면 | `/games/{id}/screen`, `/games/{id}/events` | `domain/esport/lol/` |
+| LoL 이벤트 · 추천 장면 | `/games/{id}/events` | `domain/esport/lol/` |
 | 드라마 등장인물 | `/games/{id}/characters`, `/games/{id}/characters/{face_id}` | `domain/drama/` |
 | 스킬 평가 (경기와 무관) | `/skills/...` dev-workflow 의 `esports-dev` 스킬 사용 기록·선택 평가 | `skills/` |
 | 공통 | `GET /health` (db·저장소), 에러는 `{"error": "메시지"}` | `core/` |

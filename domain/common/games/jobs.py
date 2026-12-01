@@ -9,7 +9,7 @@ from domain.esport.models import LolGame, Player
 from domain.esport.lol.lck.teams_ko import TEAMS_KO
 from domain.common import bundle
 from domain.common.outputs import folder, save_video
-from domain.common.genres import GENRES
+from domain.common import genres
 from domain.drama.models import DramaEpisode
 
 
@@ -41,7 +41,7 @@ def start(v: Video, stages: list[str], params: dict | None = None) -> Video:
     source = next((s for s in analyzer.list_videos() if s["name"] == name), None)
     if source is None or not source["selectable"]:
         raise ApiError(f"분석할 수 없는 영상입니다: {(source or {}).get('reason') or name}")
-    genre = v.genre if v.genre in GENRES else "lol"  # 모르는 장르(예전 variety 등)는 LoL 로 (analyzer 는 lol·drama 만 받는다)
+    genre = v.genre if v.genre in genres.all() else "lol"  # 모르는 장르(예전 variety 등)는 LoL 로 (analyzer 는 lol·drama 만 받는다)
     stages, context = (_drama_context if genre == "drama" else _lol_context)(v, stages)
     job_id = f"game{v.id}-{int(time.time())}"
     analyzer.start_job(job_id, name, stages, genre, context, params)

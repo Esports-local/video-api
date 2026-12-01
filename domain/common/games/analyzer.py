@@ -36,6 +36,11 @@ def list_videos() -> list[dict]:
     return _call("GET", "/videos", timeout=120)
 
 
+def list_genres() -> list[dict]:
+    """GET /genres — [{key, stages}] 장르마다 돌릴 수 있는 단계 (기준: analyzer pipeline/genres.py)."""
+    return _call("GET", "/genres", timeout=5)
+
+
 def start_job(job_id: str, video: str, stages: list[str], genre: str, context: dict, params: dict | None = None) -> dict:
     """POST /jobs — 장르별 요청 {genre, context} (lol: match·set·terms_extra·cut_fixes, drama: tmdb_query·episode).
     다른 작업이 돌고 있으면 ApiError 409."""

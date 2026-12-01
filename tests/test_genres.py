@@ -1,11 +1,12 @@
-"""장르 정의 한 곳 (domain/common/genres.py): GET /genres, 장르별 단계 목록·단계 검사."""
+"""장르 정의: analyzer GET /genres 를 받아 둔 것 (domain/common/genres.py). GET /genres, 장르별 단계 목록·단계 검사."""
 
 from unittest import mock
 
 from django.test import TestCase
 
 from domain.common import genres
-from domain.common.models import Video
+from core.exceptions import ApiError
+from domain.common.models import GenreDef, Video
 from tests import bundles
 
 
@@ -16,14 +17,23 @@ class GenresTest(TestCase):
         drama = body[1]
         self.assertEqual((drama["stages"], drama["runnable"], drama["default"]),
                          (["header", "preprocess", "segments", "asr", "characters", "highlights"],) * 3)
-        for g in genres.GENRES.values():  # 실행할 수 있는 단계·기본 단계는 보이는 단계 안에
-            self.assertLessEqual(set(g.default), set(g.runnable))
-            self.assertLessEqual(set(g.runnable), set(g.stages))
+        self.assertNotIn("evaluate", body[0]["stages"])  # 12-01 뺌
+        self.assertEqual(list(GenreDef.objects.values_list("key", flat=True)), ["lol", "drama"])  # 받아 둠
+
+    def test_keeps_last_when_analyzer_down(self):
+        genres.all()  # 한 번 받아 둠
+        GenreDef.objects.update(updated_at="2000-01-01T00:00:00Z")  # 오래됨 → 다시 물음
+        genres._last_try = 0.0
+        with mock.patch("domain.common.games.analyzer.list_genres", side_effect=ApiError("연결 안 됨", 502)):
+            self.assertEqual(genres.of("drama").stages[-1], "highlights")  # 마지막 값
+            GenreDef.objects.all().delete()
+            with self.assertRaises(ApiError):
+                genres.all()  # 받아 둔 것도 없으면 오류
 
     def test_detail_stages_follow_genre(self):
         lol = Video.objects.create(title="a", work_name="a")
         drama = Video.objects.create(title="b", work_name="b", genre="drama", results=bundles.drama(lines=[]))
-        self.assertEqual(len(self.client.get(f"/games/{lol.id}").json()["stages"]), 9)
+        self.assertEqual(len(self.client.get(f"/games/{lol.id}").json()["stages"]), 8)
         st = {s["stage"]: s["status"] for s in self.client.get(f"/games/{drama.id}").json()["stages"]}
         self.assertEqual(st, {"header": "pending", "preprocess": "pending", "segments": "pending", "asr": "done", "characters": "pending",
                               "highlights": "pending"})

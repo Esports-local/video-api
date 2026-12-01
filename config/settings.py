@@ -174,3 +174,5 @@ MAIN_URL = os.environ.get("MAIN_URL", "http://localhost:8001")
 MAIN_PUBLIC_URL = os.environ.get("MAIN_PUBLIC_URL", "http://localhost:8001")
 API_URL = os.environ.get("API_URL", "http://localhost:8002")
 
+# 테스트는 analyzer GET /genres 를 가짜로 (tests/runner.py)
+TEST_RUNNER = "tests.runner.Runner"

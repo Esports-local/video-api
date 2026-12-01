@@ -12,7 +12,7 @@ from domain.common.games import analyzer, cuts, jobs, reviews
 from domain.drama.models import DramaEpisode
 from domain.esport.models import LolGame
 from domain.common.models import CutAdded, CutReview, Video, LineReview
-from domain.esport.lol.screen import filter_runs, snapshot, static_values
+from domain.esport.lol.screen import snapshot, static_values
 
 GAME_NOT_FOUND = "영상을 찾을 수 없습니다"
 ROLE_ORDER = ["top", "jungle", "mid", "bot", "support"]
@@ -169,8 +169,9 @@ def game_list(request):
     if language not in ("ko", "en"):
         raise ApiError("language 는 ko 또는 en 입니다")
     asked_genre = data.get("genre") or None
-    if asked_genre is not None and asked_genre not in genres.GENRES:
-        raise ApiError(f"genre 는 {', '.join(genres.GENRES)} 중 하나입니다")
+    known = genres.all()
+    if asked_genre is not None and asked_genre not in known:
+        raise ApiError(f"genre 는 {', '.join(known)} 중 하나입니다")
     episode, tmdb_query = _episode(data), _tmdb_query(data)
     match_set = _match_set(data)
     work_name = name.rsplit(".", 1)[0]
@@ -229,7 +230,7 @@ def game_cancel(request, pk: int):
 @extend_schema(tags=["games"], summary="장르 정의 (장르별 보이는 단계 · 실행할 수 있는 단계 · 기본 단계)")
 @api_view(["GET"])
 def genre_list(request):
-    return Response([g.as_json() for g in genres.GENRES.values()])
+    return Response([g.as_json() for g in genres.all().values()])
 
 
 @extend_schema(tags=["games"], summary="12. 고를 수 있는 원본 영상 목록")
@@ -254,13 +255,24 @@ def _float_param(request, name):
         raise ApiError(f"{name} 는 숫자여야 합니다") from e
 
 
-@extend_schema(tags=["games"], summary="4. 해설 대사 + 화면 정보 + 검수")
+def _drama_screen(v: Video):
+    """드라마 대사의 화면 정보: 말한 사람·화면에 있던 인물 (analyzer.json 대사 칸, 이름은 header.characters).
+    → line → {speaker: {id, role, actor} | None, speaker_score, on_screen: [{id, role, actor}]}"""
+    people = {c["id"]: {"id": c["id"], "role": c.get("role"), "actor": c.get("actor")}
+              for c in bundle.header(v.results).get("characters") or []}
+    who = lambda cid: people.get(cid) or {"id": cid, "role": None, "actor": None}
+    return lambda ln: {"speaker": who(ln["speaker"]) if ln.get("speaker") else None, "speaker_score": ln.get("speaker_score"),
+                       "on_screen": [who(c) for c in ln.get("on_screen") or []]}
+
+
+@extend_schema(tags=["games"], summary="4. 대사 + 그 시점 화면 정보(LoL 경기 시간·킬·선수, 드라마 말한 사람·화면 인물) + 검수")
 @api_view(["GET"])
 def game_lines(request, pk: int):
     v = _video(pk)
     lines = _lines(v)
     runs = (bundle.header(v.results).get("screen") or {}).get("runs") or []
     statics = static_values(runs)
+    drama = _drama_screen(v) if v.genre == "drama" else None
     lo, hi = _float_param(request, "from_sec"), _float_param(request, "to_sec")
     checked = reviews.current(v, lines)
     out = []
@@ -270,7 +282,7 @@ def game_lines(request, pk: int):
         mid = (line["start_sec"] + line["end_sec"]) / 2
         out.append({"id": line["id"], "start_sec": line["start_sec"], "end_sec": line["end_sec"],
                     "language": line.get("language"), "text": line["text"],
-                    "screen": snapshot(runs, mid, statics) if runs else {},
+                    "screen": drama(line) if drama else snapshot(runs, mid, statics) if runs else {},
                     "review": reviews.as_json(checked.get(line["id"]))})
     return Response(out)
 

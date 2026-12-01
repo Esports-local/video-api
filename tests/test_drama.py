@@ -65,6 +65,21 @@ class CharactersTest(TestCase):
         self.assertEqual(self.v.faces.count(), 0)  # 결과가 바뀌면 다시 만든다
         self.assertEqual(len(self.client.get(f"/games/{self.v.id}/characters").json()["faces"]), 1)
 
+    def test_lines_show_speaker(self):
+        """드라마 대사의 화면 정보: 말한 사람·화면 인물 이름 (다시 분석하지 않고 analyzer.json 에 있는 칸)."""
+        data = bundles.drama(
+            lines=[{"id": 1, "start_sec": 1.0, "end_sec": 2.0, "text": "안녕", "speaker": "char-7", "speaker_score": 0.8,
+                    "on_screen": ["char-7", "char-9"]},
+                   {"id": 2, "start_sec": 3.0, "end_sec": 4.0, "text": "응"}],
+            characters=[{"id": "char-7", "tmdb_person_id": 7, "actor": "배우", "role": "주인공"}])
+        data["segments"][0]["children"][0]["fields"]["speaker"] = "char-7"  # 도우미가 speaker 칸을 빼므로 직접
+        v = Video.objects.create(title="작품 2화", work_name="d2", genre="drama", results=data)
+        lines = self.client.get(f"/games/{v.id}/lines").json()
+        self.assertEqual(lines[0]["screen"], {"speaker": {"id": "char-7", "role": "주인공", "actor": "배우"}, "speaker_score": 0.8,
+                                              "on_screen": [{"id": "char-7", "role": "주인공", "actor": "배우"},
+                                                            {"id": "char-9", "role": None, "actor": None}]})
+        self.assertEqual(lines[1]["screen"], {"speaker": None, "speaker_score": None, "on_screen": []})
+
     def test_not_drama(self):
         lol = Video.objects.create(title="lol", work_name="l1")
         self.assertEqual(self.client.get(f"/games/{lol.id}/characters").status_code, 400)
