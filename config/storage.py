@@ -6,6 +6,7 @@
 
 공개 범위
 - shorts/ 는 공개 읽기 (버킷 정책). 브라우저가 숏폼 mp4 를 서명 없는 public_url 로 바로 재생한다.
+- faces/ 도 공개 읽기: 드라마 등장인물 장면별 얼굴 썸네일 (faces/<work_name>/<F2>/<시각>.jpg, 12-01).
 - raw/(원본), analysis/(분석 결과) 는 비공개. 필요하면 presigned_url.
 
 DB에는 key 만 저장한다 (예: shorts/<key>.mp4).
@@ -19,7 +20,7 @@ from botocore.client import Config
 from botocore.exceptions import ClientError
 from django.conf import settings
 
-PUBLIC_PREFIXES = ("shorts/",)  # 숏폼 mp4 (브라우저가 바로 재생)
+PUBLIC_PREFIXES = ("shorts/", "faces/")  # 숏폼 mp4 (브라우저가 바로 재생) · 등장인물 얼굴 썸네일
 
 # 저장소가 꺼져 있거나 막혀 있을 때 오래 멈추지 않도록 짧게 둔다
 _CONFIG = Config(
@@ -119,6 +120,15 @@ def presigned_url(key: str | None, expires: int | None = None) -> str | None:
 def delete_file(key: str) -> None:
     """저장소 key 를 지운다 (없어도 오류 아님)."""
     client().delete_object(Bucket=settings.S3_BUCKET, Key=key)
+
+
+def delete_prefix(prefix: str) -> None:
+    """prefix 로 시작하는 파일을 모두 지운다 (다시 올리기 전에 예전 것 정리)."""
+    s3 = client()
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=settings.S3_BUCKET, Prefix=prefix):
+        keys = [{"Key": o["Key"]} for o in page.get("Contents") or []]
+        if keys:
+            s3.delete_objects(Bucket=settings.S3_BUCKET, Delete={"Objects": keys})
 
 
 def upload_file(path, key: str, content_type: str) -> None:

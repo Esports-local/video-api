@@ -19,6 +19,32 @@ def folder(work_name: str) -> Path:
     return OUTPUTS_ROOT / work_name
 
 
+def publish_faces(out: Path, work_name: str, header: dict) -> None:
+    """드라마 header.characters[] 대표 얼굴과 samples 의 썸네일 파일(outputs/<이름>/faces/…jpg)을 MinIO faces/<이름>/… 에 올리고
+    각각 thumb_key 를 붙인다 (DB 에는 key 만, 이미지는 23번이 공개 URL 로 준다). 저장소가 안 되면 썸네일 없이 넘어간다."""
+    import logging
+
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    from config import storage
+
+    chars = header.get("characters") or []
+    samples = [x for c in chars for x in [c, *(c.get("samples") or [])] if x.get("thumb_path")]  # 대표 얼굴 + 장면별 얼굴
+    if not samples:
+        return
+    prefix = f"faces/{work_name}/"
+    try:
+        storage.delete_prefix(prefix)  # 다시 분석하면 썸네일이 바뀐다
+        for s in samples:
+            path = out / s["thumb_path"]
+            if path.exists():
+                key = prefix + s["thumb_path"].removeprefix("faces/")
+                storage.upload_file(path, key, "image/jpeg")
+                s["thumb_key"] = key
+    except (BotoCoreError, ClientError, OSError) as e:
+        logging.getLogger(__name__).warning("얼굴 썸네일을 저장소에 못 올림: %s", e)
+
+
 @transaction.atomic
 def save_video(out: Path, work_name: str, title: str, lang: str, lol: dict | None = None, **extra) -> Video:
     """out/analyzer.json 을 읽어 저장한다 (같은 work_name 은 덮어씀). extra 는 Video 필드 (video_name 등), lol 은 LoL 경기 정보 (opgg_match·set_number).
@@ -33,6 +59,8 @@ def save_video(out: Path, work_name: str, title: str, lang: str, lol: dict | Non
 
     data = bundle.read(out) or {}
     h = data.get("header") or {}
+    if h.get("genre") == "drama":
+        publish_faces(out, work_name, h)  # 장면별 얼굴 썸네일 파일 → MinIO (data 안 samples 에 thumb_key)
     old = Video.objects.filter(work_name=work_name).first()
     if old and bundle.header(old.results).get("characters") != h.get("characters") and hasattr(old, "faces"):
         old.faces.all().delete()  # 등장인물을 다시 분석했으면 얼굴 매칭(사람이 고친 것 포함)을 새 결과로 다시 만든다

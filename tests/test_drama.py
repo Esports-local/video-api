@@ -1,5 +1,6 @@
 """드라마 등장인물 /games/{id}/characters 와 출연진 옮기기 (analyzer.json 드라마 헤더 → Cast, TMDB 는 analyzer 가 부른다)."""
 import tempfile
+from unittest import mock
 from pathlib import Path
 
 from django.test import TestCase
@@ -22,6 +23,11 @@ CHARS = [{"id": "char-1", "tmdb_person_id": 1, "actor": "배우1", "role": "주�
 
 def write(tmp: str, **kw) -> Path:
     return bundles.write(Path(tmp), bundles.drama(**kw))
+
+
+def bundles_header(v):
+    from domain.common import bundle
+    return bundle.header(v.results)
 
 
 class CharactersTest(TestCase):
@@ -81,6 +87,24 @@ class CharactersTest(TestCase):
         self.assertEqual([(s["start_sec"], s["end_sec"]) for s in got["char-2"]], [(5, 8), (31, 40)])
         r = self.client.get(f"/games/{self.v.id}/characters").json()
         self.assertIn("scenes", r["faces"][0])
+
+    def test_face_thumbs_go_to_storage(self):
+        """장면별 얼굴 썸네일: 파일을 MinIO faces/<이름>/ 에 올리고 DB 에는 key, 23번은 공개 URL."""
+        from domain.common import outputs
+        chars = [{"id": "char-1", "tmdb_person_id": 1, "actor": "배우1", "role": "주인공", "score": 0.6,
+                  "samples": [{"t": 5.0, "cut_id": "cut-1", "thumb_path": "faces/F1/5.0.jpg"}]}]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = write(tmp, show=SHOW, cast=CAST, characters=chars)
+            (folder / "faces" / "F1").mkdir(parents=True)
+            (folder / "faces" / "F1" / "5.0.jpg").write_bytes(b"jpg")
+            with mock.patch("config.storage.delete_prefix") as dp, mock.patch("config.storage.upload_file") as up:
+                v = outputs.save_video(folder, "d9", "작품 9화", "ko", genre="drama")
+        dp.assert_called_once_with("faces/d9/")
+        self.assertEqual(up.call_args.args[1:], ("faces/d9/F1/5.0.jpg", "image/jpeg"))
+        self.assertEqual(bundles_header(v)["characters"][0]["samples"][0]["thumb_key"], "faces/d9/F1/5.0.jpg")
+        with self.settings(S3_PUBLIC_ENDPOINT_URL="http://s3", S3_BUCKET="vod"):
+            body = self.client.get(f"/games/{v.id}/characters").json()
+        self.assertEqual(body["faces"][0]["samples"][0]["thumb_url"], "http://s3/vod/faces/d9/F1/5.0.jpg")
 
     def test_lines_show_speaker(self):
         """드라마 대사의 화면 정보: 말한 사람·화면 인물 이름 (다시 분석하지 않고 analyzer.json 에 있는 칸)."""

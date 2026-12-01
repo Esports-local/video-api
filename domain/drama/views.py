@@ -4,6 +4,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.exceptions import ApiError, get_or_404
+from config import storage
 from domain.common import bundle
 from domain.common.models import Video
 from domain.drama.appearances import appearances
@@ -31,7 +32,8 @@ def _load_faces(v: Video):
         raise ApiError("등장인물 분석 결과가 아직 없습니다", 404)
     faces = h.get("characters") or []
     cast = {c.tmdb_person_id: c for c in v.cast.all()}
-    rows = [Face(game=v, face_id=f["id"], thumb_url=f.get("thumb_url") or "", scene_count=f.get("scene_count") or 0,
+    rows = [Face(game=v, face_id=f["id"], thumb_url=storage.public_url(f.get("thumb_key")) or f.get("thumb_url") or "",
+                 scene_count=f.get("scene_count") or 0,
                  cast=cast.get(f.get("tmdb_person_id")), score=f.get("score"),
                  state=_state(cast.get(f.get("tmdb_person_id")), f.get("score"))) for f in faces]
     # 확인 기준(CHECK_SCORE) 아래는 넣지 않는다. 못 맞춘 얼굴(단역)은 analyzer.json 에 없고 analyzer work/characters.json 에만 있다
@@ -58,7 +60,10 @@ def game_characters(request, pk: int):
     _load_faces(v)
     seen = appearances(v.results)  # 인물 숏폼 재료: 얼굴이 나온 장면을 이은 구간
     # 얼굴 연결 확인용: 장면마다 그 사람으로 묶인 얼굴 한 장 (analyzer.json 3.4.0, 예전 결과면 [])
-    samples = {c["id"]: c.get("samples") or [] for c in bundle.header(v.results).get("characters") or []}
+    samples = {c["id"]: [{"t": s.get("t"), "cut_id": s.get("cut_id"),
+                          "thumb_url": storage.public_url(s["thumb_key"]) if s.get("thumb_key") else s.get("thumb_url")}
+                         for s in c.get("samples") or []]
+               for c in bundle.header(v.results).get("characters") or []}  # 썸네일은 MinIO 공개 URL (옛 결과는 data URI 그대로)
     return Response({
         "tmdb": show, "cast": [_cast(c) for c in v.cast.all()],
         "faces": [{"id": f.face_id, "thumb_url": f.thumb_url or None, "scene_count": f.scene_count,
