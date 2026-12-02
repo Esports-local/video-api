@@ -44,7 +44,7 @@ class SaveVideoTest(TestCase):
     def test_header_saved_as_is(self):
         self.write(bundles.lol(context=HEADER, duration=60.0, elapsed={"header": 1.5}))
         v = outputs.save_video(self.out, "game_1080", "t", "ko")
-        self.assertEqual((v.lol.header, v.duration, v.run_log), (HEADER, 60.0, [{"stage": "header", "elapsed_sec": 1.5}]))
+        self.assertEqual((v.lol.header, v.duration, v.run_log), (HEADER, 60.0, [{"stage": "header", "status": "done", "elapsed_sec": 1.5, "error": None}]))
         self.assertEqual(v.results["header"]["genre"], "lol")  # analyzer.json 통째로
 
         self.write(bundles.lol(context={}))  # op.gg 에서 못 받으면 analyzer.json 의 context 가 비어 있다

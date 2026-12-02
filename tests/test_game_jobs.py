@@ -84,8 +84,8 @@ class GameJobTest(TestCase):
         """드라마도 고친 컷을 넘긴다: highlights 를 돌릴 때 (LoL 은 context)."""
         from domain.common.models import CutReview
         seg = [{"id": 1, "start_sec": 10.0, "end_sec": 10.0, "kind": "cut"}]
-        v = Video.objects.create(title="t", work_name="game_1080", analyze_status="done", genre="drama",
-                                 results=bundles.drama(transitions=seg))
+        v = bundles.save_drama("game_1080", "t", transitions=seg, video={"video_name": "game_1080.mp4"})
+        self.assertEqual(v.transitions, seg)  # cuts.json tr-001 → 정수 번호로 저장
         CutReview.objects.create(video=v, transition_id=1, start_sec=10.0, kind="cut", removed=True)
         r = self.client.post(f"/games/{v.id}/analyze", {"stages": ["highlights"]}, content_type="application/json")
         self.assertEqual(r.status_code, 202)
@@ -159,11 +159,11 @@ class GenreJobTest(TestCase):
         start = self.mocks[1]
         r = self.post(genre="drama", episode=1, tmdb_query="작품")
         self.assertEqual(r.status_code, 201)
-        drama_stages = ["header", "preprocess", "segments", "asr", "subtitles", "characters", "vlm", "highlights"]
+        drama_stages = ["header", "preprocess", "segments", "asr", "subtitles", "characters", "voice", "vlm", "highlights"]
         args = start.call_args.args
         self.assertEqual(args[2], drama_stages)
         # 드라마 요청: 작품 이름·회차만. 출연진·배우 사진·이름 교정·장면 나누기 설정은 analyzer 가 장르로 정한다
-        self.assertEqual((args[3], args[4]), ("drama", {"tmdb_query": "작품", "episode": 1, "cut_fixes": []}))
+        self.assertEqual((args[3], args[4]), ("drama", {"tmdb_query": "작품", "episode": 1, "cut_fixes": [], "speaker_labels": []}))
         v = Video.objects.get()
         v.analyze_status = "done"
         v.save()
@@ -180,8 +180,8 @@ class GenreJobTest(TestCase):
         start = self.mocks[1]
         self.assertEqual(self.post(genre="drama", episode=2).status_code, 201)
         args = start.call_args.args
-        self.assertEqual(args[2], ["preprocess", "segments", "asr", "subtitles", "characters", "vlm", "highlights"])  # 작품 이름을 모르면 header 는 뺀다
-        self.assertEqual(args[4], {"tmdb_query": None, "episode": 2, "cut_fixes": []})
+        self.assertEqual(args[2], ["preprocess", "segments", "asr", "subtitles", "characters", "voice", "vlm", "highlights"])  # 작품 이름을 모르면 header 는 뺀다
+        self.assertEqual(args[4], {"tmdb_query": None, "episode": 2, "cut_fixes": [], "speaker_labels": []})
 
     def test_title_change_adds_header(self):  # 코드 리뷰 7번
         from domain.drama.models import DramaEpisode

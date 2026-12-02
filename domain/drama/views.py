@@ -5,7 +5,7 @@ from rest_framework.response import Response
 
 from core.exceptions import ApiError, get_or_404
 from config import storage
-from domain.common import bundle
+from domain.common import runlog
 from domain.common.models import Video
 from domain.drama.appearances import appearances
 from domain.drama.models import Cast, DramaEpisode, Face, FaceState
@@ -23,25 +23,24 @@ def _state(person, score) -> str:
 
 
 def _load_faces(v: Video):
-    """analyzer.json header.characters → Face. [{id(char-<배우 id>), thumb_url, scene_count, tmdb_person_id, score}]
+    """DramaEpisode.faces (analyzer faces.json) → Face. [{id(char-<배우 id>), thumb_key, scene_count, tmdb_person_id, score}]
     analyzer 가 배우를 맞춘 사람(min_match 0.4 이상)만 넣는다."""
     if v.faces.exists():
         return
-    h = bundle.header(v.results)
-    if not any(s["stage"] == "characters" for s in h.get("stages") or []):
+    if "characters" not in runlog.done(v):
         raise ApiError("등장인물 분석 결과가 아직 없습니다", 404)
-    faces = h.get("characters") or []
+    faces = DramaEpisode.of(v).faces
     cast = {c.tmdb_person_id: c for c in v.cast.all()}
     rows = [Face(game=v, face_id=f["id"], thumb_url=storage.public_url(f.get("thumb_key")) or f.get("thumb_url") or "",
                  scene_count=f.get("scene_count") or 0,
                  cast=cast.get(f.get("tmdb_person_id")), score=f.get("score"),
                  state=_state(cast.get(f.get("tmdb_person_id")), f.get("score"))) for f in faces]
-    # 확인 기준(CHECK_SCORE) 아래는 넣지 않는다. 못 맞춘 얼굴(단역)은 analyzer.json 에 없고 analyzer work/characters.json 에만 있다
+    # 확인 기준(CHECK_SCORE) 아래는 넣지 않는다. 못 맞춘 얼굴(단역)은 faces.json 에 없고 analyzer work/characters.json 에만 있다
     Face.objects.bulk_create([f for f in rows if f.state != FaceState.NONE], ignore_conflicts=True)
 
 
 def _cast(c: Cast | None) -> dict | None:
-    return c and {"id": c.id, "role": c.role, "actor": c.actor, "photo_url": c.photo_url or None}
+    return c and {"id": c.id, "char_id": f"char-{c.tmdb_person_id}", "role": c.role, "actor": c.actor, "photo_url": c.photo_url or None}
 
 
 def _drama(pk: int) -> Video:
@@ -55,15 +54,16 @@ def _drama(pk: int) -> Video:
 @api_view(["GET"])
 def game_characters(request, pk: int):
     v = _drama(pk)
-    tmdb = DramaEpisode.of(v).tmdb  # analyzer 드라마 header 결과를 저장할 때 채운다 (drama.cast.sync_cast)
+    ep = DramaEpisode.of(v)
+    tmdb = ep.tmdb  # analyzer show.json 을 저장할 때 채운다 (drama.cast.sync_cast)
     show = tmdb if tmdb.get("id") else None
     _load_faces(v)
     seen = appearances(v.results)  # 인물 숏폼 재료: 얼굴이 나온 장면을 이은 구간
-    # 얼굴 연결 확인용: 장면마다 그 사람으로 묶인 얼굴 한 장 (analyzer.json 3.4.0, 예전 결과면 [])
+    # 얼굴 연결 확인용: 장면마다 그 사람으로 묶인 얼굴 한 장 (faces.json samples)
     samples = {c["id"]: [{"t": s.get("t"), "cut_id": s.get("cut_id"),
                           "thumb_url": storage.public_url(s["thumb_key"]) if s.get("thumb_key") else s.get("thumb_url")}
                          for s in c.get("samples") or []]
-               for c in bundle.header(v.results).get("characters") or []}  # 썸네일은 MinIO 공개 URL (옛 결과는 data URI 그대로)
+               for c in ep.faces}  # 썸네일은 MinIO 공개 URL (옛 결과는 data URI 그대로)
     return Response({
         "tmdb": show, "cast": [_cast(c) for c in v.cast.all()],
         "faces": [{"id": f.face_id, "thumb_url": f.thumb_url or None, "scene_count": f.scene_count,

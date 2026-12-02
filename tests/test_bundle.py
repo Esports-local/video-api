@@ -24,6 +24,6 @@ class BundleTest(SimpleTestCase):
     def test_lines_both_genres(self):
         want = [{"id": 3, "start_sec": 2.0, "end_sec": 4.0, "language": "ko", "text": "안녕"}]
         self.assertEqual(bundle.lines(bundles.lol(lines=[LINE])), want)
-        drama = bundle.lines(bundles.drama(lines=[LINE]))  # 드라마 line id "line-3" → 3
-        self.assertEqual(drama, want)
+        drama = bundle.lines(bundles.drama(lines=[LINE]))  # 드라마 line id "line-3" → 3, 3.5.0 은 빈 칸도 null 로 있음
+        self.assertEqual(drama, [{**want[0], "subtitle": None, "speaker": None, "on_screen": [], "voice_group": None}])
         self.assertEqual(bundle.duration(bundles.drama(duration=42.0)), 42.0)

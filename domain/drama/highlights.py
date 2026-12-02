@@ -1,10 +1,12 @@
-"""드라마 추천 장면 (14번 /events 의 scenes). analyzer.json header.highlights(analyzer highlights 단계, LLM)를 응답 모양으로 옮긴다.
+"""드라마 추천 장면 (14번 /events 의 scenes). DramaEpisode.highlights(analyzer highlights.json, highlights 단계 LLM)를 응답 모양으로 옮긴다.
 
 LoL 추천 장면(domain/esport/lol/events.scenes)과 같은 모양이라 ui 추천 장면 탭이 그대로 쓴다. 드라마는 경기 이벤트가 없어 events 는 빈 목록.
+인물 이름은 DB 출연진(Cast)에서 char id 로 찾는다. line_ids 는 대사 검수와 같은 정수 번호로 준다.
 """
 from core.exceptions import ApiError
-from domain.common import bundle
+from domain.common import bundle, runlog
 from domain.common.models import Video
+from domain.drama.models import DramaEpisode
 
 
 def scenes(v: Video) -> list[dict]:
@@ -13,19 +15,18 @@ def scenes(v: Video) -> list[dict]:
     Raises:
         ApiError: highlights 단계 결과가 없음 (404), LLM 을 못 써서 실패함 (502, 이유 포함).
     """
-    h = bundle.header(v.results)
-    failed = next((x.get("error") for x in h.get("stages_failed") or [] if x["stage"] == "highlights"), None)
+    failed = runlog.error(v, "highlights")
     if failed:
         raise ApiError(f"추천 장면을 만들지 못했습니다: {failed}", 502)
-    if not any(s["stage"] == "highlights" for s in h.get("stages") or []):
+    if "highlights" not in runlog.done(v):
         raise ApiError("추천 장면 결과가 없습니다", 404)
-    people = {c["id"]: {k: c.get(k) for k in ("id", "actor", "role")} for c in h.get("characters") or []}
+    people = {f"char-{c.tmdb_person_id}": {"id": f"char-{c.tmdb_person_id}", "actor": c.actor, "role": c.role} for c in v.cast.all()}
     out = []
-    for x in h.get("highlights") or []:
+    for x in DramaEpisode.of(v).highlights:
         out.append({"id": x["id"], "start_sec": x["start_sec"], "end_sec": x["end_sec"], "duration_sec": x["duration_sec"],
                     "cuts": x.get("cuts") or [], "events": [], "rank": x.get("rank"), "title": x.get("title"),
                     "titles": x.get("titles") or [], "reason": x.get("reason") or "",
                     "clip": {"start_sec": x["start_sec"], "end_sec": x["end_sec"]}, "source": x.get("source"),
-                    "warnings": x.get("warnings") or [], "line_ids": x.get("line_ids") or [],
+                    "warnings": x.get("warnings") or [], "line_ids": [bundle.num(i) for i in x.get("line_ids") or []],
                     "characters": [people[c] for c in x.get("characters") or [] if c in people]})
     return sorted(out, key=lambda s: s["rank"] or 999)

@@ -81,6 +81,10 @@ def _drama_context(v: Video, stages: list[str]) -> tuple[list[str], dict]:
     context = {"tmdb_query": ep.tmdb_query or None, "episode": ep.episode}
     if "vlm" in stages or "highlights" in stages:  # 컷을 쓰는 단계 (컷 설명 · 추천 장면)
         context["cut_fixes"] = cuts.job_fixes(v)
+    if "voice" in stages:  # 사람이 정한 말한 사람 → 목소리 묶음 이름표
+        from domain.common import bundle as _bundle
+        from domain.common.games import reviews
+        context["speaker_labels"] = reviews.speaker_labels(v, _bundle.lines(v.results))
     return stages, context
 
 

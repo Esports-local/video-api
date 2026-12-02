@@ -1,4 +1,5 @@
-"""analyzer.json 읽기. api 는 analyzer 결과 중 outputs/<이름>/analyzer.json 하나만 읽는다 (단계 파일 work/*.json 은 안 읽음).
+"""analyzer.json 읽기. api 는 analyzer 결과 폴더 outputs/<이름>/ 의 analyzer.json 과 드라마 옆 파일(read_part)만 읽는다
+(단계 파일 work/*.json 은 안 읽음).
 
 Video.results 에 analyzer.json 을 통째로 두고, 엔드포인트는 여기 함수로 꺼낸다.
 버전은 장르별 semver (analyzer pipeline/game/bundle.py · pipeline/drama/bundle.py 의 SCHEMA_VERSION).
@@ -23,13 +24,19 @@ def major(version) -> int | None:
     return int(head) if head.isdigit() else None
 
 
+def genre_of(data: dict | None) -> str | None:
+    """analyzer.json 장르. 드라마 3.5.0 부터 header.video.genre, LoL·옛 드라마는 header.genre."""
+    h = (data or {}).get("header") or {}
+    return (h.get("video") or {}).get("genre") or h.get("genre")
+
+
 def check(data: dict) -> dict:
     """읽을 수 있는 analyzer.json 이면 그대로 돌려준다.
 
     Raises:
         UnsupportedBundle: header.genre 가 없거나 모르는 장르, 또는 그 장르의 지금 앞자리가 아님.
     """
-    genre = (data.get("header") or {}).get("genre")
+    genre = genre_of(data)
     version = data.get("schema_version")
     if genre not in SUPPORTED or major(version) != SUPPORTED[genre]:
         raise UnsupportedBundle(f"지원하지 않는 analyzer.json 입니다 (genre={genre}, schema_version={version}). 분석을 다시 돌려 주세요")
@@ -46,6 +53,17 @@ def read(folder: Path) -> dict | None:
     if not path.exists():
         return None
     return check(json.loads(path.read_text(encoding="utf-8")))
+
+
+def read_part(folder: Path, name: str) -> dict | None:
+    """analyzer.json 옆 파일 outputs/<이름>/<name>.json (드라마 show · faces · cuts · highlights · run). 없으면 None."""
+    path = folder / f"{name}.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def num(ref) -> int:
+    """analyzer id → 번호: "line-046" · "tr-012" · 46 → 46."""
+    return int(str(ref).rsplit("-", 1)[-1])
 
 
 def valid(data: dict | None) -> dict:
@@ -81,12 +99,13 @@ def lines(data: dict | None) -> list[dict]:
         for ln in raw:
             lid = ln["id"]
             if isinstance(lid, str):
-                lid = int(lid.rsplit("-", 1)[-1])
+                lid = num(lid)
             rest = {k: v for k, v in ln.items() if k not in ("id", "from_sec", "to_sec")}
             out.append({"id": lid, "start_sec": ln["from_sec"], "end_sec": ln["to_sec"], **rest})
     return sorted(out, key=lambda x: (x["start_sec"], x["id"]))
 
 
 def duration(data: dict | None) -> float | None:
-    """분석한 영상 끝 시각 (header.range.to_sec)."""
-    return (header(data).get("range") or {}).get("to_sec")
+    """분석한 영상 끝 시각 (드라마 header.video.range.to_sec, LoL header.range.to_sec)."""
+    h = header(data)
+    return ((h.get("video") or {}).get("range") or h.get("range") or {}).get("to_sec")

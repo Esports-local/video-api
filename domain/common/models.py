@@ -34,8 +34,12 @@ class Video(models.Model):
     error = models.TextField(blank=True)  # 마지막 작업이 실패한 이유
     duration = models.FloatField(null=True, blank=True)
     analyze_status = models.CharField(max_length=10, choices=AnalyzeStatus.choices, default=AnalyzeStatus.PENDING)
-    run_log = models.JSONField(default=list, blank=True)  # analyzer.json header.stages [{stage, elapsed_sec}]
+    # 단계 상태 [{stage, status(done · failed), elapsed_sec, error}]: 드라마 run.json, LoL analyzer.json header.stages · stages_failed
+    run_log = models.JSONField(default=list, blank=True)
     results = models.JSONField(default=dict, blank=True)  # analyzer.json 전체
+    # segments 단계가 감지한 원래 장면 전환 [{id(정수), start_sec, end_sec, kind, black}] (컷 검수 19~22번):
+    # 드라마 cuts.json, LoL analyzer.json header.transitions (앞뒤 구간 before · after 도 있음)
+    transitions = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -52,6 +56,7 @@ class LineReview(models.Model):
     - text: 사람이 고친 문장. 비어 있으면 ASR 원문 그대로 (안 고침). 번역할 때 ASR 원문 대신 쓴다
     - reviewed: 검수했는지 (화면의 O / X)
     - asr_text: 검수할 때의 ASR 원문. 지금 ASR 원문과 다르면 (asr 를 다시 돌림) 이 검수는 쓰지 않는다
+    - speaker: 사람이 정한 말한 사람 (드라마 인물 id char-<TMDB 배우 id>, 비면 안 정함). analyzer voice 단계 이름표로 넘긴다 (12-01)
     """
 
     video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="reviews")
@@ -59,6 +64,7 @@ class LineReview(models.Model):
     asr_text = models.TextField()
     text = models.TextField(blank=True)
     reviewed = models.BooleanField(default=False)
+    speaker = models.CharField(max_length=40, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

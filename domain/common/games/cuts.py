@@ -10,8 +10,9 @@ KINDS = ("cut", "dissolve", "wipe")
 
 
 def transitions(v: Video) -> list[dict]:
-    """segments 단계의 전환 목록 (analyzer.json header.transitions, 없으면 빈 목록)."""
-    return bundle.header(v.results).get("transitions") or []
+    """segments 단계가 감지한 원래 전환 목록 [{id, start_sec, end_sec, kind, black}] (Video.transitions: 드라마 cuts.json ·
+    LoL analyzer.json header.transitions, 결과를 저장할 때 옮김). 예전에 저장한 행은 analyzer.json header 에서."""
+    return v.transitions or bundle.header(v.results).get("transitions") or []
 
 
 def current(v: Video, trans: list[dict]) -> dict[int, CutReview]:

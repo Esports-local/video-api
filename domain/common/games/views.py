@@ -7,7 +7,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.exceptions import ApiError, get_or_404
-from domain.common import bundle, genres
+from domain.common import bundle, genres, runlog
 from domain.common.games import analyzer, cuts, jobs, reviews
 from domain.drama.models import DramaEpisode
 from domain.esport.models import LolGame
@@ -23,8 +23,8 @@ def _video(pk: int) -> Video:
 
 
 def _done(v: Video) -> set[str]:
-    """analyzer.json 에 결과가 있는 단계 (header.stages)."""
-    return {s["stage"] for s in bundle.header(v.results).get("stages") or []}
+    """결과가 있는 단계 (Video.run_log)."""
+    return runlog.done(v)
 
 
 def _lines(v: Video) -> list[dict]:
@@ -66,15 +66,14 @@ def _match(v: Video):
 
 
 def _stages(v: Video):
-    h = bundle.header(v.results)
-    logged = {x["stage"]: x for x in h.get("stages") or []}
-    failed = {x["stage"]: x.get("error") for x in h.get("stages_failed") or []}
+    logged = runlog.stages(v)
     out = []
     for s in genres.of(v.genre).stages:
-        if s in logged:
-            out.append({"stage": s, "status": "done", "elapsed_sec": logged[s].get("elapsed_sec")})
-        elif s in failed:  # 결과는 있지만 실패 (op.gg·TMDB·LLM 못 씀 등). 이유를 같이 준다
-            out.append({"stage": s, "status": "failed", "elapsed_sec": None, "error": failed[s]})
+        x = logged.get(s)
+        if x and x["status"] == "done":
+            out.append({"stage": s, "status": "done", "elapsed_sec": x["elapsed_sec"]})
+        elif x:  # 결과는 있지만 실패 (op.gg·TMDB·LLM 못 씀 등). 이유를 같이 준다
+            out.append({"stage": s, "status": "failed", "elapsed_sec": None, "error": x["error"]})
         else:
             out.append({"stage": s, "status": "pending", "elapsed_sec": None})
     return out
@@ -256,13 +255,18 @@ def _float_param(request, name):
 
 
 def _drama_screen(v: Video):
-    """드라마 대사의 화면 정보: 말한 사람·화면에 있던 인물 (analyzer.json 대사 칸, 이름은 header.characters).
-    → line → {speaker: {id, role, actor} | None, speaker_score, on_screen: [{id, role, actor}]}"""
-    people = {c["id"]: {"id": c["id"], "role": c.get("role"), "actor": c.get("actor")}
-              for c in bundle.header(v.results).get("characters") or []}
+    """드라마 대사의 화면 정보: 말한 사람·화면에 있던 인물 (analyzer.json 대사 칸, 이름은 DB 출연진 Cast 에서 char id 로).
+    → line → {speaker: {id, role, actor} | None, speaker_score, speaker_source, voice_group, on_screen: [{id, role, actor}]}"""
+    people = {f"char-{c.tmdb_person_id}": {"id": f"char-{c.tmdb_person_id}", "role": c.role, "actor": c.actor} for c in v.cast.all()}
     who = lambda cid: people.get(cid) or {"id": cid, "role": None, "actor": None}
-    return lambda ln: {"speaker": who(ln["speaker"]) if ln.get("speaker") else None, "speaker_score": ln.get("speaker_score"),
-                       "on_screen": [who(c) for c in ln.get("on_screen") or []]}
+
+    def screen(ln):
+        sp = ln.get("speaker") or {}  # {id, source, score}
+        return {"speaker": who(sp["id"]) if sp.get("id") else None, "speaker_score": sp.get("score"),
+                "speaker_source": sp.get("source"),  # human(사람) · voice(목소리 묶음) · face(화면에 한 명)
+                "voice_group": ln.get("voice_group"),  # 목소리 묶음 id voice-NN (voice 단계)
+                "on_screen": [who(c) for c in ln.get("on_screen") or []]}
+    return screen
 
 
 @extend_schema(tags=["games"], summary="4. 대사 + 그 시점 화면 정보(LoL 경기 시간·킬·선수, 드라마 말한 사람·화면 인물) + 검수")
@@ -282,22 +286,26 @@ def game_lines(request, pk: int):
         mid = (line["start_sec"] + line["end_sec"]) / 2
         out.append({"id": line["id"], "start_sec": line["start_sec"], "end_sec": line["end_sec"],
                     "language": line.get("language"), "text": line["text"],
-                    "subtitle": line.get("subtitle"),  # 드라마: 한국어가 아닌 대사의 화면 한국어 자막 (없으면 null)
+                    "subtitle": (line.get("subtitle") or {}).get("text"),  # 드라마: 한국어가 아닌 대사의 화면 한국어 자막 (없으면 null)
                     "screen": drama(line) if drama else snapshot(runs, mid, statics) if runs else {},
                     "review": reviews.as_json(checked.get(line["id"]))})
     return Response(out)
 
 
-@extend_schema(tags=["games"], summary="13. 대사 검수 저장 (고친 문장, 검수 O/X)")
+@extend_schema(tags=["games"], summary="13. 대사 검수 저장 (고친 문장, 검수 O/X, 드라마 말한 사람 speaker)")
 @api_view(["POST"])
 def game_line_review(request, pk: int, line_id: int):
     v = _video(pk)
     line = next((x for x in _lines(v) if x["id"] == line_id), None)
     if line is None:
         raise Http404("대사를 찾을 수 없습니다")
-    text, reviewed = request.data.get("text"), request.data.get("reviewed")
-    if text is None and reviewed is None:
-        raise ApiError("text 나 reviewed 중 하나는 보내야 합니다")
+    text, reviewed, speaker = request.data.get("text"), request.data.get("reviewed"), request.data.get("speaker")
+    if text is None and reviewed is None and speaker is None:
+        raise ApiError("text · reviewed · speaker 중 하나는 보내야 합니다")
+    if speaker is not None:  # 드라마: 말한 사람 (출연진 id, "" 이면 지움)
+        cast = {f"char-{c.tmdb_person_id}" for c in v.cast.all()}  # DB 출연진 (show.json 을 저장할 때 채움)
+        if not isinstance(speaker, str) or (speaker and speaker not in cast):
+            raise ApiError("speaker 는 이 영상 출연진 id(char-<배우 id>) 또는 빈 문자열입니다")
     if text is not None and (not isinstance(text, str) or not text.strip()):
         raise ApiError("text 는 비어 있지 않은 문자열이어야 합니다")
     if reviewed is not None and not isinstance(reviewed, bool):
@@ -305,12 +313,14 @@ def game_line_review(request, pk: int, line_id: int):
     r = reviews.current(v, [line]).get(line_id)
     if r is None:  # 처음 검수하거나 asr 를 다시 돌려 원문이 바뀜 → 새로 시작
         r = LineReview.objects.filter(video=v, line_id=line_id).first() or LineReview(video=v, line_id=line_id)
-        r.asr_text, r.text, r.reviewed = line["text"], "", False
+        r.asr_text, r.text, r.reviewed, r.speaker = line["text"], "", False, ""
     if text is not None:
         text = text.strip()
         r.text = "" if text == line["text"] else text  # 원문과 같으면 안 고친 것
     if reviewed is not None:
         r.reviewed = reviewed
+    if speaker is not None:
+        r.speaker = speaker
     r.save()
     return Response({"id": line_id, "text": line["text"], "review": reviews.as_json(r)})
 
@@ -322,7 +332,8 @@ def game_cut_reviews(request, pk: int):
     trans = cuts.transitions(v)
     reviews = cuts.current(v, trans)
     added = list(v.cut_added.all())
-    return Response({"reviews": [cuts.as_json(r) for r in reviews.values()],
+    return Response({"transitions": trans,  # 원래 감지한 전환 (검수 대상, 12-02. 전에는 ui 가 analyzer.json header 에서 읽음)
+                     "reviews": [cuts.as_json(r) for r in reviews.values()],
                      "added": [cuts.added_json(a) for a in added], "summary": cuts.summary(trans, reviews, len(added))})
 
 

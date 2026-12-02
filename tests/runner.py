@@ -6,7 +6,7 @@ GENRES 는 analyzer pipeline/genres.py 와 같은 모양의 테스트 데이터�
 from django.test.runner import DiscoverRunner
 
 GENRES = [{"key": "lol", "stages": ["header", "preprocess", "segments", "roi_ocr", "asr", "timeline", "context", "shorts"]},
-          {"key": "drama", "stages": ["header", "preprocess", "segments", "asr", "subtitles", "characters", "vlm", "highlights"]}]
+          {"key": "drama", "stages": ["header", "preprocess", "segments", "asr", "subtitles", "characters", "voice", "vlm", "highlights"]}]
 
 
 class Runner(DiscoverRunner):

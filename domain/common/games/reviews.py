@@ -12,5 +12,12 @@ def current(v: Video, lines: list[dict]) -> dict[int, LineReview]:
 def as_json(r: LineReview | None) -> dict | None:
     if r is None:
         return None
-    return {"text": r.text or None, "reviewed": r.reviewed, "updated_at": r.updated_at.isoformat()}
+    return {"text": r.text or None, "reviewed": r.reviewed, "speaker": r.speaker or None, "updated_at": r.updated_at.isoformat()}
+
+
+def speaker_labels(v: Video, lines: list[dict]) -> list[dict]:
+    """사람이 정한 말한 사람 → analyzer voice 단계 이름표 [{start_sec, end_sec, speaker}] (asr 원문이 그대로인 대사만)."""
+    by = {line["id"]: line for line in lines}
+    return [{"start_sec": by[i]["start_sec"], "end_sec": by[i]["end_sec"], "speaker": r.speaker}
+            for i, r in current(v, lines).items() if r.speaker and i in by]
 

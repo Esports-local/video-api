@@ -1,4 +1,4 @@
-"""드라마 출연진: analyzer.json 드라마 헤더(show·cast, TMDB 작품·출연진, 한국어 이름 표 적용)를 Cast 로 옮긴다.
+"""드라마 출연진: analyzer 결과 폴더의 show.json(show·cast, TMDB 작품·출연진, 한국어 이름 표 적용)을 Cast 로 옮긴다.
 
 api 는 TMDB 를 부르지 않는다 (외부 데이터는 analyzer 가 가져온다, LoL op.gg 와 같다). 결과 저장(outputs.save_video) 때 부른다.
 """
@@ -10,7 +10,7 @@ from domain.drama.models import Cast, DramaEpisode, Face
 
 @transaction.atomic
 def sync_cast(v: Video, header: dict) -> None:
-    """analyzer.json 드라마 헤더 {show, cast} → DramaEpisode.tmdb · Cast. TMDB 를 못 썼으면(show 가 비어 있음) 이전 출연진을 둔다.
+    """show.json {show, cast, error} → DramaEpisode.tmdb · Cast. TMDB 를 못 썼으면(show 가 비어 있음) 이전 출연진을 둔다.
 
     작품이 바뀌면 출연진·얼굴 매칭을 새로 만들고, 같은 작품이면 배우 id 로 고치거나 더하고 빠진 배우는 지운다
     (그대로인 배우에 붙은 얼굴 매칭은 남는다)."""

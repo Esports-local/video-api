@@ -16,7 +16,7 @@ class GenresTest(TestCase):
         self.assertEqual([g["key"] for g in body], ["lol", "drama"])
         drama = body[1]
         self.assertEqual((drama["stages"], drama["runnable"], drama["default"]),
-                         (["header", "preprocess", "segments", "asr", "subtitles", "characters", "vlm", "highlights"],) * 3)
+                         (["header", "preprocess", "segments", "asr", "subtitles", "characters", "voice", "vlm", "highlights"],) * 3)
         self.assertNotIn("evaluate", body[0]["stages"])  # 12-01 뺌
         self.assertEqual(list(GenreDef.objects.values_list("key", flat=True)), ["lol", "drama"])  # 받아 둠
 
@@ -32,10 +32,10 @@ class GenresTest(TestCase):
 
     def test_detail_stages_follow_genre(self):
         lol = Video.objects.create(title="a", work_name="a")
-        drama = Video.objects.create(title="b", work_name="b", genre="drama", results=bundles.drama(lines=[]))
+        drama = bundles.save_drama("b", "b", lines=[])
         self.assertEqual(len(self.client.get(f"/games/{lol.id}").json()["stages"]), 8)
         st = {s["stage"]: s["status"] for s in self.client.get(f"/games/{drama.id}").json()["stages"]}
-        self.assertEqual(st, {"header": "pending", "preprocess": "pending", "segments": "pending", "asr": "done", "subtitles": "pending", "characters": "pending", "vlm": "pending",
+        self.assertEqual(st, {"header": "pending", "preprocess": "pending", "segments": "pending", "asr": "done", "subtitles": "pending", "characters": "pending", "voice": "pending", "vlm": "pending",
                               "highlights": "pending"})
 
     def test_lol_only_stage_rejected_for_drama(self):

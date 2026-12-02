@@ -4,12 +4,15 @@ from domain.common.models import Video
 
 
 class DramaEpisode(models.Model):
-    """드라마 회차 정보 (Video 와 1:1): 회차, TMDB 검색어, 찾은 작품."""
+    """드라마 회차 정보 (Video 와 1:1): 회차, TMDB 검색어, 찾은 작품, 얼굴로 찾은 인물, 추천 장면."""
 
     video = models.OneToOneField(Video, on_delete=models.CASCADE, primary_key=True, related_name="drama")
     episode = models.PositiveIntegerField(null=True, blank=True)  # 회차
     tmdb_query = models.CharField(max_length=200, blank=True)  # 작품 이름 (TMDB 검색어)
     tmdb = models.JSONField(default=dict, blank=True)  # 찾은 작품 {id, name}
+    # analyzer 결과 폴더의 옆 파일 (12-02, analyzer.json 3.5.0 부터 본문과 따로): 얼굴로 찾은 인물 faces.json · 추천 장면 highlights.json
+    faces = models.JSONField(default=list, blank=True)  # [{id(char-<배우 id>), tmdb_person_id, score, scene_count, thumb_key, samples}]
+    highlights = models.JSONField(default=list, blank=True)  # [{id(hl-1), rank, start_sec, end_sec, line_ids, cuts, characters, title, …}]
 
     @classmethod
     def of(cls, video: Video) -> "DramaEpisode":

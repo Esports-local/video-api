@@ -14,7 +14,7 @@ MIN_SEC = 2.0         # 이보다 짧은 구간은 버린다 (스치듯 지나�
 def appearances(data: dict | None) -> dict[str, list[dict]]:
     """analyzer.json(드라마) → {인물 id: [{start_sec, end_sec, lines, speaks, text}]} 시간순.
 
-    lines: 구간 안 대사 수, speaks: 그중 이 인물이 말한 것(speaker), text: 구간 첫 대사 (미리 보기용, 없으면 None).
+    lines: 구간 안 대사 수, speaks: 그중 이 인물이 말한 것(speaker.id), text: 구간 첫 대사 (미리 보기용, 없으면 None).
     """
     cuts = bundle.cuts(data)
     spans: dict[str, list[list[float]]] = {}
@@ -35,7 +35,7 @@ def appearances(data: dict | None) -> dict[str, list[dict]]:
                 continue
             inside = [ln for ln in lines if a <= ln["start_sec"] < b]
             items.append({"start_sec": round(a, 3), "end_sec": round(b, 3), "lines": len(inside),
-                          "speaks": sum(1 for ln in inside if ln.get("speaker") == cid),
+                          "speaks": sum(1 for ln in inside if (ln.get("speaker") or {}).get("id") == cid),
                           "text": inside[0]["text"] if inside else None})
         out[cid] = items
     return out
