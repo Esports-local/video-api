@@ -1,6 +1,6 @@
 # video-api
 
-LoL 중계 분석 → 숏폼 프로젝트의 **백엔드 (Django + DRF)**. 세트 영상과 analyzer 분석 결과를 저장하고, 사람 검수(대사·장면 전환)를 받고, 숏폼 렌더를 analyzer 에 맡겨 결과를 MinIO 에 올린다.
+LoL 중계와 드라마에서 볼 장면을 골라 숏폼을 만드는 프로젝트의 **백엔드 (Django + DRF)**. 영상과 analyzer 분석 결과를 저장하고, 사람 검수(대사·장면 전환)를 받고, 숏폼 렌더를 analyzer 에 맡겨 결과를 MinIO 에 올린다.
 
 **하지 않는 일**: 영상 분석, op.gg · Data Dragon 호출, LLM 호출은 모두 analyzer 가 한다. 화면은 video-ui.
 
@@ -24,6 +24,7 @@ ui → api → analyzer 순서로만 부른다. 세 레포를 같이 띄우는 `
 | 영상 · 분석 (장르 공통) | `/games`, `/games/{id}`, `/analyze`, `/cancel`, `/sources`, `/lines`, `/analysis` | `domain/common/games/` |
 | 사람 검수 | 대사 `/lines/{line_id}/review`, 장면 전환 `/cuts/reviews` · `/cuts/{transition_id}/review`(통과·불통 + 수정) · `/cuts`(추가) · `/cuts/added/{id}/remove`. 고친 컷은 `/analyze`로 context 를 돌릴 때 analyzer 에 넘어가 장면 구간에 반영 | `domain/common/games/` |
 | LoL 이벤트 · 추천 장면 | `/games/{id}/events` | `domain/esport/lol/` |
+| 숏폼 | `/games/{id}/shorts`(목록·만들기), `/games/{id}/shorts/query`(LoL 요청 글 → 조건), `/shorts/{id}`, `/shorts/{id}/remove` | `domain/common/shorts_views.py` |
 | 드라마 등장인물 | `/games/{id}/characters`, `/games/{id}/characters/{face_id}` | `domain/drama/` |
 | 스킬 평가 (경기와 무관) | `/skills/...` dev-workflow 의 `esports-dev` 스킬 사용 기록·선택 평가 | `skills/` |
 | 공통 | `GET /health` (db·저장소), 에러는 `{"error": "메시지"}` | `core/` |
@@ -40,7 +41,7 @@ GET · POST 만 쓴다 (지우기·고치기도 POST).
 | `skills/` | 스킬 사용·평가 모델·엔드포인트 |
 | `config/` | 설정, `urls.py`, `storage.py`(MinIO/S3) |
 
-숏폼(Short, `/shorts`)은 11-29 삭제. 검수는 analyzer 결과와 따로 저장해 분석을 다시 돌려도 남는다.
+검수는 analyzer 결과와 따로 저장한다. 분석을 다시 돌려도 원래 전환·대사가 그대로면 남고, 달라진 것은 쓰지 않는다.
 
 ## 실행
 ```
