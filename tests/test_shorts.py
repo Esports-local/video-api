@@ -59,7 +59,8 @@ class LolShortsTest(TestCase):
         for body, msg in [({}, "event_ids"), ({"event_ids": [99]}, "없는 이벤트"), ({"event_ids": [1], "pre_sec": 30}, "pre_sec"),
                           ({"segments": []}, "segments"), ({"segments": [{"start_sec": 10, "end_sec": 5}]}, "segments"),
                           ({"segments": [{"start_sec": 0, "end_sec": 5000}]}, "영상 길이"),
-                          ({"segments": [{"start_sec": 0, "end_sec": 5}], "title": 3}, "title")]:
+                          ({"segments": [{"start_sec": 0, "end_sec": 5}], "title": 3}, "title"),
+                          ({"segments": [{"start_sec": 0, "end_sec": 5}], "event_ids": [1, "a"]}, "event_ids")]:  # 섞이면 500 이 아니라 400
             r = self.post(body)
             self.assertEqual(r.status_code, 400, body)
             self.assertIn(msg, r.json()["error"])

@@ -30,6 +30,13 @@ class GenresTest(TestCase):
             with self.assertRaises(ApiError):
                 genres.all()  # 받아 둔 것도 없으면 오류
 
+    def test_empty_answer_keeps_last(self):
+        """analyzer 가 빈 목록을 줘도 받아 둔 장르 정의를 지우지 않는다 (코드 리뷰 12-02)."""
+        genres.all()
+        with mock.patch("domain.common.games.analyzer.list_genres", return_value=[]):
+            genres.refresh()
+        self.assertEqual(list(GenreDef.objects.values_list("key", flat=True)), ["lol", "drama"])
+
     def test_detail_stages_follow_genre(self):
         lol = Video.objects.create(title="a", work_name="a")
         drama = bundles.save_drama("b", "b", lines=[])

@@ -130,6 +130,17 @@ class GameJobTest(TestCase):
         self.assertEqual(d["analyze_status"], "failed")
         self.assertIn("다시 시작", d["error"])
 
+    def test_broken_result_file_fails_only_that_video(self):
+        """결과 파일이 깨져 있으면 그 영상만 failed + 이유, 목록(1번)은 그대로 (코드 리뷰 12-02)."""
+        (Path(self.tmp.name) / "game_1080" / "analyzer.json").write_text("{", encoding="utf-8")  # 쓰다 만 파일
+        v = Video.objects.create(title="t", work_name="game_1080", video_name="game_1080.mp4", analyze_status="running", job_id="j1")
+        with mock.patch("domain.common.games.analyzer.get_job", return_value={"status": "succeeded"}):
+            r = self.client.get("/games")
+        self.assertEqual(r.status_code, 200)
+        v.refresh_from_db()
+        self.assertEqual(v.analyze_status, "failed")
+        self.assertIn("분석 결과를 저장하지 못했습니다", v.error)
+
     def test_analyze_stages(self):
         v = Video.objects.create(title="t", work_name="game_1080", analyze_status="done")
         r = self.client.post(f"/games/{v.id}/analyze", {"stages": ["timeline"]}, content_type="application/json")
@@ -206,6 +217,21 @@ class GenreJobTest(TestCase):
     def test_bad_drama_fields(self):
         for body in ({"episode": -1}, {"episode": 1.5}, {"tmdb_query": 123}, {"tmdb_query": "x" * 201}):
             self.assertEqual(self.post(genre="drama", **body).status_code, 400, body)
+
+    def test_failed_start_keeps_genre_and_match(self):
+        """다시 올릴 때 작업을 못 맡기면(400·502) 장르를 바꾸거나 LoL 경기 정보를 지우지 않는다 (코드 리뷰 12-02)."""
+        from domain.esport.models import LolGame
+        self.post(match=32706, set=2)
+        v = Video.objects.get()
+        Video.objects.filter(pk=v.pk).update(analyze_status="done")
+        r = self.post(genre="drama", stages=["header"])  # 작품 이름 없이 header 만 → 400
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(Video.objects.get(pk=v.pk).genre, "lol")
+        self.assertTrue(LolGame.objects.filter(video=v).exists())
+        self.mocks[1].side_effect = ApiError("analyzer 연결 실패", 502)
+        self.assertEqual(self.post(genre="drama").status_code, 502)
+        self.assertTrue(LolGame.objects.filter(video=v).exists())
+        self.assertEqual(Video.objects.get(pk=v.pk).analyze_status, "done")
 
     def test_lol_to_drama_drops_match(self):
         from domain.esport.models import LolGame

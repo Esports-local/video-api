@@ -66,10 +66,24 @@ class CharactersTest(TestCase):
         self.assertEqual(self.v.faces.count(), 0)  # 결과가 바뀌면 다시 만든다
         self.assertEqual(len(self.client.get(f"/games/{self.v.id}/characters").json()["faces"]), 1)
 
+    def test_old_folder_keeps_faces_and_highlights(self):
+        """옆 파일이 없는 폴더(옛 결과·일찍 실패한 작업)를 다시 저장해도 얼굴 매칭(사람이 고친 것)·추천 장면을 지우지 않는다 (코드 리뷰 12-02)."""
+        self.client.get(f"/games/{self.v.id}/characters")
+        face = self.v.faces.get(face_id="char-2")
+        face.state = "fixed"
+        face.save()
+        before = DramaEpisode.objects.get(video=self.v).faces
+        with tempfile.TemporaryDirectory() as tmp:
+            save_video(bundles.write(Path(tmp), bundles.drama(version="3.4.0")), "d1", "작품 1화", "ko")  # analyzer.json 만
+        self.assertEqual(self.v.faces.get(face_id="char-2").state, "fixed")
+        self.assertEqual(DramaEpisode.objects.get(video=self.v).faces, before)
+        self.assertEqual(Cast.objects.filter(game=self.v).count(), 2)
+
     def test_appearances(self):
         """인물별 등장 구간: 얼굴이 나온 장면을 4초 안이면 잇고(사이 반응 숏 포함), 2초 아래는 버린다."""
         from domain.drama.appearances import appearances
-        cut = lambda a, b, who: {"type": "cut", "children": [], "fields": {"from_sec": a, "to_sec": b, "characters": who}}
+        cut = lambda a, b, who: {"type": "cut", "children": [], "fields": {"from_sec": a, "to_sec": b,
+                                                                           "characters": [{"id": c, "name": None} for c in who]}}
         data = bundles.drama(lines=[{"id": 1, "start_sec": 1.0, "end_sec": 2.0, "text": "안녕"},
                                     {"id": 2, "start_sec": 7.0, "end_sec": 8.0, "text": "응"}])
         data["segments"] = [cut(0, 5, ["char-1"]), cut(5, 8, ["char-2"]), cut(8, 12, ["char-1"]),   # 사이 3초 → 이음
@@ -158,6 +172,16 @@ class HeaderByGenreTest(TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             save_video(bundles.write(Path(tmp), bundles.lol(context={"match": {"name": "LCK"}, "players": []})), "d2", "d", "ko")
         self.assertFalse(hasattr(Video.objects.get(pk=v.pk), "lol"))
+
+
+class DramaImportWithMatchTest(TestCase):
+    def test_no_lol_row_for_drama(self):
+        """드라마 결과를 import_outputs --match 로 넣어도 LoL 경기 정보 행은 생기지 않는다 (코드 리뷰 12-02)."""
+        from domain.esport.models import LolGame
+        with tempfile.TemporaryDirectory() as tmp:
+            v = save_video(write(tmp, show=SHOW, cast=CAST), "d7", "작품 7화", "ko", lol={"opgg_match": 1, "set_number": 1})
+        self.assertEqual(v.genre, "drama")
+        self.assertFalse(LolGame.objects.filter(video=v).exists())
 
 
 class SyncCastTest(TestCase):

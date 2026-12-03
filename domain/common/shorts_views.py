@@ -32,8 +32,8 @@ def game_shorts(request, pk: int):
         if not isinstance(title, str) or len(title) > 200:
             raise ApiError("title 은 200자 이하 문자열이어야 합니다")
         ids = data.get("event_ids") or []
-        if not isinstance(ids, list):
-            raise ApiError("event_ids 는 목록이어야 합니다")
+        if not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+            raise ApiError("event_ids 는 이벤트 번호 목록이어야 합니다")
         short, created = shorts.request_segments(v, segs, title.strip(), ids)
         return Response(shorts.as_json(short), status=201 if created else 200)
     ids = data.get("event_ids")

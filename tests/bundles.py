@@ -42,7 +42,8 @@ def drama(*, lines=None, show=None, duration=100.0, version="3.5.0", **_parts) -
     옆 파일에 들어갈 인자(characters · cast · transitions · highlights · elapsed · failed)는 drama_parts 가 쓴다."""
     children = [{"id": f"line-{x['id']}", "type": "line",
                  "fields": {"from_sec": x["start_sec"], "to_sec": x["end_sec"], "language": x.get("language"), "text": x["text"],
-                            **{k: x.get(k) for k in ("subtitle", "speaker")}, "on_screen": x.get("on_screen") or [],
+                            **{k: x.get(k) for k in ("subtitle", "speaker")},
+                            "on_screen": [{"id": c, "name": None} for c in x.get("on_screen") or []],
                             "voice_group": x.get("voice_group")}}
                 for x in lines or []]
     s = show or {}

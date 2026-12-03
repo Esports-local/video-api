@@ -7,9 +7,9 @@ LoL 중계 분석 → 숏폼 프로젝트의 **백엔드 (Django + DRF)**. 세�
 ## 세 레포
 | 레포 | 역할 | 포트 |
 |---|---|---|
-| [video-analyzer](https://github.com/Esports-local/video-analyzer) | 분석 파이프라인 (영상 → 경기 데이터 → 숏폼 렌더), FastAPI | :8001 |
+| [video-analyzer](https://github.com/Video-local/video-analyzer) | 분석 파이프라인 (영상 → 경기 데이터 → 숏폼 렌더), FastAPI | :8001 |
 | **video-api** (여기) | 저장 · 검수 · 숏폼 요청, ui 에 데이터 제공 | :8002 |
-| [video-ui](https://github.com/Esports-local/video-ui) | 화면 (Django 템플릿, DB 없음) | :8000 |
+| [video-ui](https://github.com/Video-local/video-ui) | 화면 (Django 템플릿, DB 없음) | :8000 |
 
 ui → api → analyzer 순서로만 부른다. 세 레포를 같이 띄우는 `docker-compose.yml`이 이 레포에 있다.
 

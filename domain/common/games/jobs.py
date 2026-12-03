@@ -1,5 +1,6 @@
 """세트 영상 분석: analyzer 에 작업을 맡기고, 끝나면 결과를 가져온다."""
 
+import logging
 import time
 
 from core.exceptions import ApiError
@@ -118,11 +119,15 @@ def refresh(v: Video) -> dict | None:
 
 
 def _finish(v: Video, error: str) -> None:
-    """결과 폴더의 analyzer.json 을 다시 읽어 저장한다. error 가 있거나 옛 형식이면 failed."""
+    """결과 폴더의 analyzer.json(+ 드라마 옆 파일)을 다시 읽어 저장한다. error 가 있거나 옛 형식이거나 결과 파일을 못 읽으면 failed.
+    못 읽은 파일 하나 때문에 목록(1번, 영상마다 refresh)이 500 이 되지 않게 오류는 이 영상에만 남긴다 (코드 리뷰 12-02)."""
     try:
         saved = save_video(folder(v.work_name), v.work_name, v.title, v.language, video_name=v.video_name)
     except bundle.UnsupportedBundle as e:
         saved, error = v, error or str(e)
+    except Exception as e:  # 쓰다 만 json · 모양이 다른 옆 파일 등 (save_video 는 한 트랜잭션이라 아무것도 안 바뀜)
+        logging.getLogger(__name__).exception("분석 결과 저장 실패: %s", v.work_name)
+        saved, error = v, error or f"분석 결과를 저장하지 못했습니다: {type(e).__name__}: {e}"
     if error:
         saved.analyze_status, saved.error = AnalyzeStatus.FAILED, error
         saved.save(update_fields=["analyze_status", "error"])

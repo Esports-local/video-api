@@ -55,6 +55,9 @@ def read(folder: Path) -> dict | None:
     return check(json.loads(path.read_text(encoding="utf-8")))
 
 
+PART_NAMES = ("show", "faces", "cuts", "highlights", "run")  # 드라마 analyzer.json 옆 파일 (analyzer pipeline/drama/bundle.py PART_FILES)
+
+
 def read_part(folder: Path, name: str) -> dict | None:
     """analyzer.json 옆 파일 outputs/<이름>/<name>.json (드라마 show · faces · cuts · highlights · run). 없으면 None."""
     path = folder / f"{name}.json"
@@ -64,6 +67,11 @@ def read_part(folder: Path, name: str) -> dict | None:
 def num(ref) -> int:
     """analyzer id → 번호: "line-046" · "tr-012" · 46 → 46."""
     return int(str(ref).rsplit("-", 1)[-1])
+
+
+def person(ref) -> str | None:
+    """인물 참조 → char id. 드라마 3.5.0 은 {id, name}, 그 전은 id 문자열."""
+    return ref.get("id") if isinstance(ref, dict) else ref
 
 
 def valid(data: dict | None) -> dict:

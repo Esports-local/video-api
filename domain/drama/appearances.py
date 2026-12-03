@@ -20,7 +20,7 @@ def appearances(data: dict | None) -> dict[str, list[dict]]:
     spans: dict[str, list[list[float]]] = {}
     for c in cuts:
         f = c["fields"]
-        for cid in f.get("characters") or []:
+        for cid in map(bundle.person, f.get("characters") or []):  # {id, name} (3.5.0)
             got = spans.setdefault(cid, [])
             if got and f["from_sec"] - got[-1][1] <= MERGE_GAP_SEC:
                 got[-1][1] = max(got[-1][1], f["to_sec"])

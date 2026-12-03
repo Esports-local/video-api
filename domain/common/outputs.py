@@ -58,7 +58,7 @@ def save_video(out: Path, work_name: str, title: str, lang: str, lol: dict | Non
       단계 상태 · 전환은 analyzer.json header 에서
     - 드라마 (3.5.0): show.json → drama.Cast · DramaEpisode.tmdb (drama.cast.sync_cast), faces.json → DramaEpisode.faces
       (썸네일은 MinIO, 인물이 바뀌었으면 Face 를 새로), highlights.json → DramaEpisode.highlights, cuts.json → transitions,
-      run.json → run_log
+      run.json → run_log. 없는 옆 파일의 칸은 그대로 둔다 (단계 상태·전환은 analyzer.json header 로)
     analyzer.json 장르가 영상 장르와 다르면 장르 정보는 쓰지 않는다.
 
     Raises:
@@ -70,17 +70,19 @@ def save_video(out: Path, work_name: str, title: str, lang: str, lol: dict | Non
     data = bundle.read(out) or {}
     h = data.get("header") or {}
     got = bundle.genre_of(data)
-    part = (lambda name: bundle.read_part(out, name) or {}) if got == "drama" else (lambda name: {})
-    faces = part("faces").get("faces") or []
+    # 드라마 옆 파일. 없는 파일은 None 으로 두고 그 칸은 건드리지 않는다: 옛 결과(3.4.0 이하)나 옆 파일이 없는 폴더를
+    # 다시 저장해도 얼굴 매칭(사람이 고친 것)·추천 장면을 빈 값으로 덮어 지우지 않게 (코드 리뷰 12-02)
+    parts = {name: bundle.read_part(out, name) if got == "drama" else None for name in bundle.PART_NAMES}
+    faces = (parts["faces"] or {}).get("faces") or []
     if faces:
         publish_faces(out, work_name, faces)  # 장면별 얼굴 썸네일 파일 → MinIO (faces 안에 thumb_key)
     old = Video.objects.filter(work_name=work_name).first()
     genre = extra.get("genre") or (old.genre if old else None) or got or "lol"
-    if got == "drama":
-        run_log = part("run").get("stages") or []
-        transitions = [{**t, "id": bundle.num(t["id"])} for t in part("cuts").get("transitions") or []]
-    else:
-        run_log, transitions = runlog.from_header(h), h.get("transitions") or []
+    run_log, transitions = runlog.from_header(h), h.get("transitions") or []  # LoL · 옛 드라마는 analyzer.json header
+    if parts["run"] is not None:
+        run_log = parts["run"].get("stages") or []
+    if parts["cuts"] is not None:
+        transitions = [{**t, "id": bundle.num(t["id"])} for t in parts["cuts"].get("transitions") or []]
     lol = dict(lol or {})
     if genre == "lol" and got == "lol" and h.get("context"):
         lol["header"] = h["context"]
@@ -90,14 +92,18 @@ def save_video(out: Path, work_name: str, title: str, lang: str, lol: dict | Non
                   "run_log": run_log, "transitions": transitions, "results": data,
                   "analyze_status": AnalyzeStatus.DONE if data else AnalyzeStatus.PENDING,
                   **{k: v for k, v in extra.items() if k != "genre"}})  # 장르: 준 값 > 원래 장르 > analyzer.json 장르
-    if lol:
-        from domain.esport.models import LolGame  # LoL 경기 정보
+    if lol and genre == "lol":  # LoL 경기 정보는 LoL 영상만 (드라마를 import_outputs --match 로 넣어도 안 생김, 코드 리뷰 12-02)
+        from domain.esport.models import LolGame
         LolGame.objects.update_or_create(video=video, defaults=lol)
     if genre == "drama" and got == "drama":
-        sync_cast(video, part("show"))
+        if parts["show"] is not None:
+            sync_cast(video, parts["show"])
         ep = DramaEpisode.of(video)
-        if [{k: f.get(k) for k in FACE_KEYS} for f in ep.faces] != [{k: f.get(k) for k in FACE_KEYS} for f in faces]:
-            video.faces.all().delete()  # 등장인물을 다시 분석했으면 얼굴 매칭(사람이 고친 것 포함)을 새 결과로 다시 만든다
-        ep.faces, ep.highlights = faces, part("highlights").get("highlights") or []
+        if parts["faces"] is not None:
+            if [{k: f.get(k) for k in FACE_KEYS} for f in ep.faces] != [{k: f.get(k) for k in FACE_KEYS} for f in faces]:
+                video.faces.all().delete()  # 등장인물을 다시 분석했으면 얼굴 매칭(사람이 고친 것 포함)을 새 결과로 다시 만든다
+            ep.faces = faces
+        if parts["highlights"] is not None:
+            ep.highlights = parts["highlights"].get("highlights") or []
         ep.save()
     return video

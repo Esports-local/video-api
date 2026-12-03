@@ -196,7 +196,9 @@ def game_list(request):
             ep.episode = episode if episode is not None else ep.episode
             ep.tmdb_query = tmdb_query or ep.tmdb_query
             ep.save()
-    jobs.start(v, stages)
+        # 같은 트랜잭션 안에서 시작: 작업을 못 맡기면(단계·작품 이름 400, analyzer 502) 위에서 바꾼 장르·지운 LoL 경기 정보도
+        # 되돌린다 (코드 리뷰 12-02. 전에는 오류를 돌려주면서 바뀐 것은 남았다)
+        jobs.start(v, stages)
     return Response(_detail(v, None), status=201)
 
 
@@ -255,7 +257,7 @@ def _float_param(request, name):
 
 
 def _drama_screen(v: Video):
-    """드라마 대사의 화면 정보: 말한 사람·화면에 있던 인물 (analyzer.json 대사 칸, 이름은 DB 출연진 Cast 에서 char id 로).
+    """드라마 대사의 화면 정보: 말한 사람·화면에 있던 인물 (analyzer.json 대사 칸 {id, name}, 배역·배우는 DB 출연진 Cast 에서 char id 로).
     → line → {speaker: {id, role, actor} | None, speaker_score, speaker_source, voice_group, on_screen: [{id, role, actor}]}"""
     people = {f"char-{c.tmdb_person_id}": {"id": f"char-{c.tmdb_person_id}", "role": c.role, "actor": c.actor} for c in v.cast.all()}
     who = lambda cid: people.get(cid) or {"id": cid, "role": None, "actor": None}
@@ -265,7 +267,7 @@ def _drama_screen(v: Video):
         return {"speaker": who(sp["id"]) if sp.get("id") else None, "speaker_score": sp.get("score"),
                 "speaker_source": sp.get("source"),  # human(사람) · voice(목소리 묶음) · face(화면에 한 명)
                 "voice_group": ln.get("voice_group"),  # 목소리 묶음 id voice-NN (voice 단계)
-                "on_screen": [who(c) for c in ln.get("on_screen") or []]}
+                "on_screen": [who(bundle.person(c)) for c in ln.get("on_screen") or []]}
     return screen
 
 

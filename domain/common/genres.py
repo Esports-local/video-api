@@ -54,6 +54,11 @@ def refresh(force: bool = False) -> None:
             raise
         log.warning("analyzer 장르 정의를 못 받아 마지막 값을 씁니다")
         return
+    if not got:  # 빈 응답(analyzer 설정 오류 등)으로 장르 정의를 다 지우지 않는다 (코드 리뷰 12-02)
+        log.warning("analyzer 가 빈 장르 목록을 줘서 마지막 값을 씁니다")
+        if force:
+            raise ApiError("analyzer 장르 정의가 비어 있습니다", 502)
+        return
     keys = [g["key"] for g in got]
     for i, g in enumerate(got):
         GenreDef.objects.update_or_create(key=g["key"], defaults={"stages": g["stages"], "order": i})
