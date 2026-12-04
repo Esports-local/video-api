@@ -67,3 +67,48 @@ class LineReviewTest(TestCase):
         r = self.post(2, {"reviewed": True}).json()["review"]  # 다시 검수하면 새로 시작
         self.assertIsNone(r["text"])
         self.assertEqual(LineReview.objects.get(video=self.v, line_id=2).asr_text, "티원이 승리")
+
+
+class LineAddedTest(TestCase):
+    """ASR 가 놓친 대사를 사람이 추가 (26~28번, 12-04). 4번 /lines 에 id null · added_id 로 섞여 나온다."""
+
+    def setUp(self):
+        self.v = Video.objects.create(title="t", work_name="game_1080", video_name="game_1080.mp4",
+                                      analyze_status="done", results=asr(LINES))
+        self.url = f"/games/{self.v.id}/lines"
+
+    def post(self, url, body):
+        return self.client.post(url, body, content_type="application/json")
+
+    def test_add_edit_remove(self):
+        r = self.post(self.url, {"start_sec": 30.0, "text": " 빠진 대사 "})
+        self.assertEqual(r.status_code, 201)
+        a = r.json()
+        self.assertEqual((a["id"], a["end_sec"], a["text"], a["review"]["verdict"]), (None, 32.0, "빠진 대사", "pass"))  # 끝 없으면 +2초
+        got = self.client.get(self.url).json()
+        self.assertEqual([(x["id"], x.get("added_id")) for x in got], [(1, None), (None, a["added_id"]), (2, None)])  # 시간순
+        self.assertEqual(len(self.client.get(self.url + "?from_sec=40").json()), 1)  # 범위 거르기에도 같이
+        u = f"{self.url}/added/{a['added_id']}"
+        e = self.post(u, {"text": "고친 대사", "end_sec": 33.5, "verdict": "fail"}).json()
+        self.assertEqual((e["text"], e["start_sec"], e["end_sec"], e["review"]["verdict"]), ("고친 대사", 30.0, 33.5, "fail"))
+        self.assertEqual(self.post(u + "/remove", {}).json(), {"added_id": a["added_id"], "removed": True})
+        self.assertEqual(len(self.client.get(self.url).json()), 2)
+        self.assertEqual(self.post(u, {"text": "x"}).status_code, 404)
+
+    def test_errors(self):
+        for body in ({"text": "x"}, {"start_sec": -1, "text": "x"}, {"start_sec": 5, "end_sec": 4, "text": "x"},
+                     {"start_sec": 5, "text": "  "}, {"start_sec": 5, "text": "x", "speaker": "char-9"}):
+            self.assertEqual(self.post(self.url, body).status_code, 400, body)
+        a = self.post(self.url, {"start_sec": 5, "text": "x"}).json()
+        self.assertEqual(self.post(f"{self.url}/added/{a['added_id']}", {}).status_code, 400)
+        self.assertEqual(self.post(f"{self.url}/added/{a['added_id']}", {"verdict": "ok"}).status_code, 400)
+
+    def test_speaker_goes_to_voice_labels(self):
+        from domain.common import bundle
+        from domain.common.games import reviews
+        from domain.drama.models import Cast
+
+        Cast.objects.create(game=self.v, tmdb_person_id=7, actor="배우", role="역")
+        self.post(self.url, {"start_sec": 30.0, "end_sec": 31.0, "text": "빠진 대사", "speaker": "char-7"})
+        labels = reviews.speaker_labels(self.v, bundle.lines(self.v.results))
+        self.assertEqual(labels, [{"start_sec": 30.0, "end_sec": 31.0, "speaker": "char-7"}])

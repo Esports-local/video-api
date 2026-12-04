@@ -120,6 +120,22 @@ class CutAdded(models.Model):
         ordering = ["video_id", "start_sec"]
 
 
+class LineAdded(models.Model):
+    """ASR 가 놓친 대사를 사람이 추가한 것 (스펙 26~28번, 12-04). asr 결과와 따로 두어 다시 분석해도 남는다.
+    4번 /lines 에 id null · added_id 로 섞여 나오고, 말한 사람은 voice 이름표로도 넘긴다. 분석 결과 파일은 안 바꾼다."""
+
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="lines_added")
+    start_sec = models.FloatField()
+    end_sec = models.FloatField()
+    text = models.TextField()
+    speaker = models.CharField(max_length=40, blank=True)  # 드라마 출연진 id char-<배우 id>, 비면 안 정함
+    verdict = models.CharField(max_length=4, blank=True, default="pass")  # 사람이 넣은 것이라 통과로 시작
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["video_id", "start_sec"]
+
+
 class ShortStatus(models.TextChoices):
     QUEUED = "queued"
     RENDERING = "rendering"

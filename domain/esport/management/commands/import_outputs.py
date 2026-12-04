@@ -30,7 +30,10 @@ class Command(BaseCommand):
         parser.add_argument("--video", help="재생할 원본 영상 파일 이름 (analyzer VIDEOS_ROOT 기준). 재생에만 쓰고 재분석 대상은 안 바뀐다")
 
     def handle(self, *args, work_name, title, lang, match, set_number, video, **options):
-        out = stored(work_name)
+        try:
+            out = stored(work_name)
+        except Exception as e:  # 저장소 꺼짐 · 버킷 없음 등: 긴 traceback 대신 한 줄 (12-04 코드 리뷰)
+            raise CommandError(f"MinIO 를 읽지 못했습니다 (raw/{work_name}/manifest.json): {type(e).__name__}: {e}") from e
         if not out.manifest.get("bundle_key"):
             raise CommandError(f"MinIO 에 결과가 없습니다: raw/{work_name}/manifest.json "
                                f"(analyzer 에서 python -m pipeline.store outputs/{work_name})")

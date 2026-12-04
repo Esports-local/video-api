@@ -11,7 +11,7 @@ from domain.common import bundle, genres, runlog, sources
 from domain.common.games import analyzer, cuts, jobs, reviews
 from domain.drama.models import DramaEpisode
 from domain.esport.models import LolGame
-from domain.common.models import CutAdded, CutReview, Video, LineReview
+from domain.common.models import CutAdded, CutReview, LineAdded, Video, LineReview
 from domain.esport.lol.screen import snapshot, static_values
 
 GAME_NOT_FOUND = "영상을 찾을 수 없습니다"
@@ -271,9 +271,13 @@ def _drama_screen(v: Video):
     return screen
 
 
-@extend_schema(tags=["games"], summary="4. 대사 + 그 시점 화면 정보(LoL 경기 시간·킬·선수, 드라마 말한 사람·화면 인물) + 검수")
-@api_view(["GET"])
+@extend_schema(methods=["GET"], tags=["games"],
+               summary="4. 대사 + 그 시점 화면 정보(LoL 경기 시간·킬·선수, 드라마 말한 사람·화면 인물) + 검수 (+ 사람이 추가한 대사)")
+@extend_schema(methods=["POST"], tags=["games"], summary="26. 대사 추가 (ASR 가 놓친 대사)")
+@api_view(["GET", "POST"])
 def game_lines(request, pk: int):
+    if request.method == "POST":
+        return _line_add(request, pk)
     v = _video(pk)
     lines = _lines(v)
     runs = (bundle.header(v.results).get("screen") or {}).get("runs") or []
@@ -291,7 +295,86 @@ def game_lines(request, pk: int):
                     "subtitle": (line.get("subtitle") or {}).get("text"),  # 드라마: 한국어가 아닌 대사의 화면 한국어 자막 (없으면 null)
                     "screen": drama(line) if drama else snapshot(runs, mid, statics) if runs else {},
                     "review": reviews.as_json(checked.get(line["id"]))})
+    for a in v.lines_added.all():  # 사람이 추가한 대사 (26번): id null · added_id, 시간순으로 섞는다
+        if (lo is None or a.start_sec >= lo) and (hi is None or a.start_sec <= hi):
+            out.append(reviews.added_json(a))
+    out.sort(key=lambda x: x["start_sec"])
     return Response(out)
+
+
+def _speaker_ok(v: Video, speaker) -> None:
+    cast = {f"char-{c.tmdb_person_id}" for c in v.cast.all()}  # DB 출연진 (show.json 을 저장할 때 채움)
+    if not isinstance(speaker, str) or (speaker and speaker not in cast):
+        raise ApiError("speaker 는 이 영상 출연진 id(char-<배우 id>) 또는 빈 문자열입니다")
+
+
+def _added_fields(data, a: LineAdded | None = None) -> dict:
+    """26·27번 본문 검사. a 가 있으면(27번) 준 칸만."""
+    out = {}
+    for k in ("start_sec", "end_sec"):
+        if k in data or a is None:
+            x = data.get(k)
+            if k == "end_sec" and x is None and a is None:
+                continue
+            if isinstance(x, bool) or not isinstance(x, (int, float)) or x < 0:
+                raise ApiError(f"{k} 는 0 이상의 숫자입니다")
+            out[k] = float(x)
+    start = out.get("start_sec", a.start_sec if a else None)
+    out.setdefault("end_sec", a.end_sec if a else start + 2.0)  # 끝을 안 주면 시작 + 2초
+    if out["end_sec"] <= start:
+        raise ApiError("end_sec 는 start_sec 보다 커야 합니다")
+    if "text" in data or a is None:
+        text = data.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ApiError("text 는 비어 있지 않은 문자열이어야 합니다")
+        out["text"] = text.strip()
+    if "verdict" in data:
+        if data["verdict"] not in (None, "", "pass", "fail"):
+            raise ApiError("verdict 는 pass, fail, null 중 하나입니다")
+        out["verdict"] = data["verdict"] or ""
+    return out
+
+
+def _line_add(request, pk: int):
+    v = _video(pk)
+    if "asr" not in _done(v):
+        raise Http404("대사 결과가 없습니다")
+    fields = _added_fields(request.data)
+    speaker = request.data.get("speaker") or ""
+    if speaker:
+        _speaker_ok(v, speaker)
+    a = LineAdded.objects.create(video=v, speaker=speaker, **fields)
+    return Response(reviews.added_json(a), status=201)
+
+
+@extend_schema(tags=["games"], summary="27. 추가한 대사 고치기 (문장 · 시간 · 통과·불통 · 말한 사람)")
+@api_view(["POST"])
+def game_line_added(request, pk: int, added_id: int):
+    v = _video(pk)
+    a = v.lines_added.filter(pk=added_id).first()
+    if a is None:
+        raise Http404("추가한 대사를 찾을 수 없습니다")
+    if not any(k in request.data for k in ("start_sec", "end_sec", "text", "verdict", "speaker")):
+        raise ApiError("start_sec · end_sec · text · verdict · speaker 중 하나는 보내야 합니다")
+    fields = _added_fields(request.data, a)
+    if "speaker" in request.data:
+        _speaker_ok(v, request.data["speaker"])
+        fields["speaker"] = request.data["speaker"]
+    for k, x in fields.items():
+        setattr(a, k, x)
+    a.save()
+    return Response(reviews.added_json(a))
+
+
+@extend_schema(tags=["games"], summary="28. 추가한 대사 지우기")
+@api_view(["POST"])
+def game_line_added_remove(request, pk: int, added_id: int):
+    v = _video(pk)
+    a = v.lines_added.filter(pk=added_id).first()
+    if a is None:
+        raise Http404("추가한 대사를 찾을 수 없습니다")
+    a.delete()
+    return Response({"added_id": added_id, "removed": True})
 
 
 @extend_schema(tags=["games"], summary="13. 대사 검수 저장 (고친 문장, 통과·불통 verdict 또는 검수 O/X, 드라마 말한 사람 speaker)")
@@ -309,9 +392,7 @@ def game_line_review(request, pk: int, line_id: int):
     if has_verdict and verdict not in (None, "", "pass", "fail"):
         raise ApiError("verdict 는 pass, fail, null 중 하나입니다")
     if speaker is not None:  # 드라마: 말한 사람 (출연진 id, "" 이면 지움)
-        cast = {f"char-{c.tmdb_person_id}" for c in v.cast.all()}  # DB 출연진 (show.json 을 저장할 때 채움)
-        if not isinstance(speaker, str) or (speaker and speaker not in cast):
-            raise ApiError("speaker 는 이 영상 출연진 id(char-<배우 id>) 또는 빈 문자열입니다")
+        _speaker_ok(v, speaker)
     if text is not None and (not isinstance(text, str) or not text.strip()):
         raise ApiError("text 는 비어 있지 않은 문자열이어야 합니다")
     if reviewed is not None and not isinstance(reviewed, bool):

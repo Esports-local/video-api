@@ -47,6 +47,7 @@ GET · POST 만 쓴다 (지우기·고치기도 POST).
 Docker Compose v2.20 이상 (`depends_on` 의 `required: false`: analyzer 는 MinIO 가 준비된 뒤에 뜨고, minio 프로필 없이 바깥 S3 를 쓰면 기다리지 않음).
 ```
 cp .env.example .env
+python3 scripts/notify_failures.py &   # (선택) 분석이 실패하면 맥 알림센터로 알림
 docker compose up --build             # ui :8000 + api :8002 + analyzer :8001 + MinIO :9000(콘솔 :9001)
 docker compose exec api python manage.py test
 docker compose exec api python manage.py import_outputs <결과 이름> --match <op.gg 경기> --set <세트> [--video <원본 파일>]

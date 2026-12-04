@@ -52,6 +52,12 @@ class SaveVideoTest(TestCase):
         v = outputs.save_video(self.out, "game_1080", "t", "ko")
         self.assertEqual(v.lol.header, HEADER)  # 이전 헤더를 둔다
 
+    def test_storage_down_is_command_error(self):
+        """MinIO 에 못 닿으면 traceback 대신 CommandError 한 줄 (코드 리뷰 12-04)."""
+        with mock.patch("domain.esport.management.commands.import_outputs.stored", side_effect=ConnectionError("연결 안 됨")):
+            with self.assertRaisesRegex(CommandError, "MinIO 를 읽지 못했습니다"):
+                call_command("import_outputs", "game_1080", stdout=open("/dev/null", "w"))
+
     def test_old_version_rejected(self):
         self.write({"schema_version": 1, "header": {"genre": "lol"}, "segments": []})
         with self.assertRaises(bundle.UnsupportedBundle):
