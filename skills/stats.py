@@ -71,7 +71,8 @@ def eval_by_skill(runs: list[SkillEvalRun], rejudge: bool = False) -> dict[str, 
     """평가 실행을 스킬별 정밀도·재현율로 모은다.
 
     should: 그 스킬 요청 파일에서 그 스킬을 골라야 했던 실행 수 (다른 스킬 파일에서 정답이 이 스킬인 요청은 안 센다,
-    run.py report 와 같은 기준) · picked: 그 스킬을 고른 실행 수 · hit: should 중 그 스킬을 고른 수.
+    run.py report 와 같은 기준) · picked: 그 스킬을 고른 실행 수 · hit: should 중 그 스킬을 고른 수 (재현율)
+    · right: picked 중 정답이 이 스킬인 수 (정밀도. 다른 스킬 파일의 요청이라도 정답이 이 스킬이면 맞게 고른 것, 12-04 코드 리뷰).
     """
     names = {r.skill for r in runs}
     out = {}
@@ -79,12 +80,13 @@ def eval_by_skill(runs: list[SkillEvalRun], rejudge: bool = False) -> dict[str, 
         should = [r for r in runs if r.skill == skill and expect_of(r, rejudge) == skill]
         picked = [r for r in runs if r.got == skill]
         hit = sum(1 for r in should if r.got == skill)
+        right = sum(1 for r in picked if expect_of(r, rejudge) == skill)
         out[skill] = {
             "runs": sum(1 for r in runs if r.skill == skill),
             "should": len(should), "picked": len(picked), "hit": hit,
-            "precision": _ratio(hit, len(picked)), "recall": _ratio(hit, len(should)),
+            "precision": _ratio(right, len(picked)), "recall": _ratio(hit, len(should)),
             "miss": len(should) - hit,       # 써야 하는데 안 고름 (다른 스킬을 고른 경우 포함)
-            "wrong": len(picked) - hit,      # 고르면 안 되는데 고름
+            "wrong": len(picked) - right,    # 고르면 안 되는데 고름
         }
     return out
 

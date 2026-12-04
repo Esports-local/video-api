@@ -35,6 +35,14 @@ class GenresTest(TestCase):
             with self.assertRaises(ApiError):
                 genres.all()  # 받아 둔 것도 없으면 오류
 
+    def test_empty_definition_refreshes_now(self):
+        """0025 마이그레이션 전에 받은 줄(정의 칸이 빔)은 10분을 기다리지 않고 바로 다시 읽는다 (코드 리뷰 12-04)."""
+        genres.all()
+        GenreDef.objects.update(definition={})  # 방금 받았지만 정의가 빔
+        genres._last_try = genres.time.monotonic()  # 방금 시도했어도
+        self.assertEqual(genres.of("drama").definition["shorts"]["layout"], "drama")
+        self.assertTrue(all(GenreDef.objects.values_list("definition", flat=True)))
+
     def test_empty_answer_keeps_last(self):
         """analyzer 가 빈 목록을 줘도 받아 둔 장르 정의를 지우지 않는다 (코드 리뷰 12-02)."""
         genres.all()

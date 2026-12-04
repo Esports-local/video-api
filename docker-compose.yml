@@ -70,6 +70,10 @@ services:
       - ../video-analyzer:/app  # 작업 공간 ../video-analyzer/outputs (중간 파일·다시 돌리기용, api 는 읽지 않음)
       - ${VIDEOS_DIR:-./videos}:/data:ro  # 분석할 원본 영상 폴더 (1920x1080 영상만 고를 수 있음)
     command: uvicorn app.main:app --host 0.0.0.0 --port 8001
+    depends_on:
+      minio:  # 시작할 때 config/genres.json 을 쓰므로 MinIO 가 받을 준비가 된 뒤에 뜬다 (12-04 코드 리뷰)
+        condition: service_healthy
+        required: false  # minio 프로필 없이(바깥 S3) 띄울 때는 기다리지 않는다
 
   db:
     profiles: ["postgres"]
@@ -102,6 +106,11 @@ services:
       - "9001:9001"  # 웹 콘솔
     volumes:
       - miniodata:/data
+    healthcheck:  # 이미지에 curl 이 없어 bash 로 /minio/health/ready 를 묻는다
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && read -r line <&3 && [[ $$line == *' 200 '* ]]"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
 volumes:
   pgdata:

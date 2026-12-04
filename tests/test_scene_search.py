@@ -24,7 +24,7 @@ class SceneSearchTest(TestCase):
         cache.clear()
         self.v = Video.objects.create(title="d", work_name="d", genre="drama",
                                       scene_index={"genre": "drama", "vocab": VOCAB, "scenes": SCENES})
-        Cast.objects.create(game=self.v, tmdb_person_id=1, actor="김유정", role="이가경")
+        Cast.objects.create(game=self.v, tmdb_person_id=1, actor="김유정", role="이가경 / 금서희")  # 실제 TMDB 모양 (배역 두 이름)
 
     def post(self, text, pk=None):
         return self.client.post(f"/games/{pk or self.v.id}/scenes/search", {"text": text}, content_type="application/json")
@@ -36,7 +36,8 @@ class SceneSearchTest(TestCase):
             body = self.post("김유정 걷는 장면").json()
             self.post("김유정 걷는 장면")  # 같은 글은 저장해 둔 결과
         self.assertEqual(gen.call_count, 1)
-        self.assertIn("김유정 → 이가경", gen.call_args.args[1])  # 배우 이름 별칭을 같이 준다
+        self.assertIn("김유정 → 이가경", gen.call_args.args[1])  # 배우 이름 별칭을 같이 준다 (배역 앞 칸과 짝)
+        self.assertIn("금서희 → 이가경", gen.call_args.args[1])  # 배역의 다른 이름도
         self.assertEqual(body["conditions"]["people"], [{"name": "이가경", "role": None}])  # 별칭 → 배역
         self.assertEqual(body["dropped"], ["인물 없는사람", "태그 wow"])  # 목록 밖 값은 버림
         self.assertEqual([s["id"] for s in body["scenes"]], ["drama-cut-001"])
@@ -51,6 +52,14 @@ class SceneSearchTest(TestCase):
         self.assertNotIn("drama-cut-003", pick_input)  # 조건에서 이미 빠진 장면 · 글 없는 장면은 안 준다
         self.assertEqual([(s["id"], s["matched_by"]) for s in body["scenes"]], [("drama-cut-002", "llm")])  # 모르는 id 는 버림
         self.assertEqual(body["llm_calls"], 2)
+
+    def test_no_scene_for_conditions(self):
+        """조건에 맞는 장면이 0개면 남은 말이 있어도 LLM 고르기를 부르지 않고 그 이유를 말한다 (코드 리뷰 12-04)."""
+        cond = {"people": [{"name": "강은호"}], "action": "walk", "tags": [], "rest": "웃는", "title": "x"}
+        with mock.patch(LLM, return_value=cond) as gen:
+            body = self.post("은호가 웃으며 걷는 장면").json()
+        self.assertEqual((gen.call_count, body["llm_calls"], body["scenes"]), (1, 1, []))
+        self.assertEqual(body["note"], "조건에 맞는 장면이 없습니다: 강은호 · 행동 walk")
 
     def test_nothing_understood(self):
         with mock.patch(LLM, return_value={"people": [], "tags": [], "title": "x"}):

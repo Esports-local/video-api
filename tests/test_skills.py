@@ -46,6 +46,15 @@ class SkillEvalsTest(TestCase):
         self.assertEqual((by[ADD]["miss"], by[ADD]["wrong"]), (2, 1))
         self.assertNotIn(STAGE, by)  # 요청 파일 기준: add-stage 요청 파일의 실행이 없으면 add-stage 칸도 없다 (run.py report 와 같음)
 
+    def test_precision_counts_right_picks_from_other_files(self):
+        """다른 스킬 파일의 요청이라도 정답이 이 스킬이고 이 스킬을 골랐으면 정밀도에서 맞은 것 (코드 리뷰 12-04: 10/10 이 10/11 로 나오던 것)."""
+        rows = [row("add-endpoint-s1", 1, ADD, ADD, "correct"),
+                row("add-stage-n4", 1, ADD, ADD, "correct", skill=STAGE)]  # add-stage 파일, 정답 add-endpoint
+        self.post(rows)
+        by = {s["skill"]: s["eval"] for s in self.client.get("/skills").json()["skills"]}
+        self.assertEqual((by[ADD]["picked"], by[ADD]["precision"], by[ADD]["wrong"]), (2, 1.0, 0))
+        self.assertEqual((by[ADD]["should"], by[ADD]["recall"]), (1, 1.0))  # 재현율은 그 스킬 파일 기준 그대로
+
     def test_at_run_verdict_is_kept(self):
         """정답을 나중에 바꿔도 기본 화면은 실행 당시 판정, ?rejudge=1 이면 지금 정답 (12-04: after-2 104 → 102 문제)."""
         self.post()

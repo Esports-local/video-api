@@ -78,7 +78,15 @@ def _lol_aliases(v: Video):
 
 
 def _drama_aliases(v: Video):
-    return [(c.actor, c.role) for c in v.cast.all() if c.role]
+    """배우 이름 · 배역의 다른 이름 → 장면 인물 이름. 장면 목록은 배역 "이가경 / 금서희" 의 앞 칸(이가경)만 쓰므로
+    배역을 / 로 나눠 짝을 맞춘다 (analyzer scene_index._desc_names 와 같은 규칙, 12-04 코드 리뷰)."""
+    out = []
+    for c in v.cast.all():
+        parts = [x.strip() for x in (c.role or "").split("/") if x.strip()]
+        if not parts:
+            continue
+        out += [(alias, parts[0]) for alias in [c.actor, *parts[1:]] if alias]
+    return out
 
 
 ALIAS_SOURCES = {"lol": _lol_aliases, "drama": _drama_aliases}  # 장르별 별칭 (api DB 에 있는 것)
@@ -182,6 +190,15 @@ def pick(rest: str, text: str, scenes: list[dict]) -> tuple[list[str], str | Non
 # ---------------------------------------------------------------- 검색
 
 
+def describe(cond: dict) -> str:
+    """조건을 사람이 읽을 한 줄로 (안내 문구용)."""
+    parts = [p["name"] + (f"({p['role']})" if p.get("role") else "") for p in cond.get("people") or []]
+    parts += [f"행동 {cond['action']}"] if cond.get("action") else []
+    parts += [f"태그 {t}" for t in cond.get("tags") or []]
+    parts += [f"묶음 {cond['group']}"] if cond.get("group") else []
+    return " · ".join(parts)
+
+
 def search(v: Video, text: str) -> dict:
     """문장 → {text, conditions, dropped, scenes, note, llm_calls}. 같은 영상·분석·문장은 1시간 저장."""
     idx = v.scene_index or {}
@@ -201,7 +218,9 @@ def search(v: Video, text: str) -> dict:
     calls, note = 1, None
     found = match(scenes, cond) if has_conditions(cond) else list(scenes)
     by = {s["id"]: "conditions" for s in found} if has_conditions(cond) else {}
-    if cond["rest"]:
+    if has_conditions(cond) and not found:  # 조건에서 이미 0개면 LLM 고르기로 넘기지 않는다 (12-04 코드 리뷰: 엉뚱한 안내)
+        note = "조건에 맞는 장면이 없습니다: " + describe(cond)
+    elif cond["rest"]:
         ids, note = pick(cond["rest"], text, found)
         calls += 1
         found = [s for s in found if s["id"] in set(ids)]

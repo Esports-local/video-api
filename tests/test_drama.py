@@ -114,6 +114,16 @@ class CharactersTest(TestCase):
         with self.settings(S3_PUBLIC_ENDPOINT_URL="http://s3", S3_BUCKET="vod"):
             body = self.client.get(f"/games/{v.id}/characters").json()
         self.assertEqual(body["faces"][0]["samples"][0]["thumb_url"], "http://s3/vod/raw/d9/faces/F1/5.0.jpg")
+        # 대표 얼굴: Face 를 처음 만들 때 저장한 옛 주소(faces/<영상>/…, 지운 파일)가 남아 있어도 지금 key 로 준다
+        v.drama.faces[0]["thumb_key"] = "raw/d9/faces/F1/best.jpg"
+        v.drama.save()
+        v.faces.update(thumb_url="http://s3/vod/faces/d9/F1/best.jpg")
+        v.drama.faces[0]["samples"][0]["thumb_key"] = "faces/d9/F1/5.0.jpg"  # 옛 key 는 500 이 아니라 사진 없음
+        v.drama.save()
+        with self.settings(S3_PUBLIC_ENDPOINT_URL="http://s3", S3_BUCKET="vod"):
+            body = self.client.get(f"/games/{v.id}/characters").json()
+        self.assertEqual(body["faces"][0]["thumb_url"], "http://s3/vod/raw/d9/faces/F1/best.jpg")
+        self.assertIsNone(body["faces"][0]["samples"][0]["thumb_url"])
 
     def test_human_speaker_label(self):
         """대사 검수에서 사람이 말한 사람을 정하면 저장하고, voice 를 돌릴 때 이름표 {start_sec, end_sec, speaker} 로 넘긴다."""

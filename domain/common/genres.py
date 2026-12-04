@@ -110,8 +110,10 @@ def all() -> dict[str, Genre]:  # noqa: A001 (genres.all() 로 부른다)
     from domain.common.models import GenreDef
 
     rows = list(GenreDef.objects.all())
-    stale = not rows or (timezone.now() - min(r.updated_at for r in rows)).total_seconds() > REFRESH_SEC
-    if stale and (not rows or time.monotonic() - _last_try > RETRY_SEC):
+    # 정의 칸이 빈 줄(0025 마이그레이션 전에 받은 것)은 받아 둔 것이 없는 것과 같다: 10분 기다리지 않고 바로 다시 읽는다 (12-04 코드 리뷰)
+    empty = not rows or any(not r.definition for r in rows)
+    stale = empty or (timezone.now() - min(r.updated_at for r in rows)).total_seconds() > REFRESH_SEC
+    if stale and (empty or time.monotonic() - _last_try > RETRY_SEC):
         refresh(force=not rows)
         rows = list(GenreDef.objects.all())
     return {r.key: Genre(r.key, tuple(r.stages), r.definition or {}) for r in rows}
