@@ -99,22 +99,31 @@ class CharactersTest(TestCase):
         self.assertIn("scenes", r["faces"][0])
 
     def test_face_thumbs_go_to_storage(self):
-        """장면별 얼굴 썸네일: 파일을 MinIO faces/<이름>/ 에 올리고 DB 에는 key, 23번은 공개 URL."""
-        from domain.common import outputs
+        """장면별 얼굴 썸네일: analyzer 가 MinIO raw/<이름>/<실행>/faces/ 에 올려 둔 것의 key 를 DB 에, 23번은 공개 URL (12-04)."""
+        from domain.common import bundle, outputs
+
+        class Stored(bundle.LocalSource):  # MinIO 대신 폴더, 썸네일 key 는 StoredSource 와 같은 모양
+            def face_key(self, thumb_path):
+                return f"raw/d9/{thumb_path}"
+
         chars = [{"id": "char-1", "tmdb_person_id": 1, "actor": "배우1", "role": "주인공", "score": 0.6,
                   "samples": [{"t": 5.0, "cut_id": "cut-1", "thumb_path": "faces/F1/5.0.jpg"}]}]
         with tempfile.TemporaryDirectory() as tmp:
-            folder = write(tmp, show=SHOW, cast=CAST, characters=chars)
-            (folder / "faces" / "F1").mkdir(parents=True)
-            (folder / "faces" / "F1" / "5.0.jpg").write_bytes(b"jpg")
-            with mock.patch("config.storage.delete_prefix") as dp, mock.patch("config.storage.upload_file") as up:
-                v = outputs.save_video(folder, "d9", "작품 9화", "ko", genre="drama")
-        dp.assert_called_once_with("faces/d9/")
-        self.assertEqual(up.call_args.args[1:], ("faces/d9/F1/5.0.jpg", "image/jpeg"))
-        self.assertEqual(v.drama.faces[0]["samples"][0]["thumb_key"], "faces/d9/F1/5.0.jpg")
+            v = outputs.save_video(Stored(write(tmp, show=SHOW, cast=CAST, characters=chars)), "d9", "작품 9화", "ko", genre="drama")
+        self.assertEqual(v.drama.faces[0]["samples"][0]["thumb_key"], "raw/d9/faces/F1/5.0.jpg")
         with self.settings(S3_PUBLIC_ENDPOINT_URL="http://s3", S3_BUCKET="vod"):
             body = self.client.get(f"/games/{v.id}/characters").json()
-        self.assertEqual(body["faces"][0]["samples"][0]["thumb_url"], "http://s3/vod/faces/d9/F1/5.0.jpg")
+        self.assertEqual(body["faces"][0]["samples"][0]["thumb_url"], "http://s3/vod/raw/d9/faces/F1/5.0.jpg")
+        # 대표 얼굴: Face 를 처음 만들 때 저장한 옛 주소(faces/<영상>/…, 지운 파일)가 남아 있어도 지금 key 로 준다
+        v.drama.faces[0]["thumb_key"] = "raw/d9/faces/F1/best.jpg"
+        v.drama.save()
+        v.faces.update(thumb_url="http://s3/vod/faces/d9/F1/best.jpg")
+        v.drama.faces[0]["samples"][0]["thumb_key"] = "faces/d9/F1/5.0.jpg"  # 옛 key 는 500 이 아니라 사진 없음
+        v.drama.save()
+        with self.settings(S3_PUBLIC_ENDPOINT_URL="http://s3", S3_BUCKET="vod"):
+            body = self.client.get(f"/games/{v.id}/characters").json()
+        self.assertEqual(body["faces"][0]["thumb_url"], "http://s3/vod/raw/d9/faces/F1/best.jpg")
+        self.assertIsNone(body["faces"][0]["samples"][0]["thumb_url"])
 
     def test_human_speaker_label(self):
         """대사 검수에서 사람이 말한 사람을 정하면 저장하고, voice 를 돌릴 때 이름표 {start_sec, end_sec, speaker} 로 넘긴다."""
@@ -127,7 +136,7 @@ class CharactersTest(TestCase):
         from domain.common import bundle
         from domain.common.games import reviews
         self.assertEqual(reviews.speaker_labels(v, bundle.lines(v.results)), [{"start_sec": 1.0, "end_sec": 2.0, "speaker": "char-7"}])
-        with mock.patch("domain.common.games.analyzer.list_videos", return_value=[{"name": "d3.mp4", "selectable": True}]), \
+        with mock.patch("domain.common.sources.list_videos", return_value=[{"name": "d3.mp4", "selectable": True}]), \
              mock.patch("domain.common.games.analyzer.start_job", return_value={"status": "running"}) as start:
             self.client.post(f"/games/{v.id}/analyze", {"stages": ["voice"]}, content_type="application/json")
         self.assertEqual(start.call_args.args[4]["speaker_labels"], [{"start_sec": 1.0, "end_sec": 2.0, "speaker": "char-7"}])

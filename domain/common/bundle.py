@@ -1,5 +1,8 @@
-"""analyzer.json 읽기. api 는 analyzer 결과 폴더 outputs/<이름>/ 의 analyzer.json 과 드라마 옆 파일(read_part)만 읽는다
-(단계 파일 work/*.json 은 안 읽음).
+"""analyzer.json 읽기. api 는 MinIO 에서 최종 analyzer.json 과 옆 파일(read_part)만 읽는다 (12-04, 단계 파일 work/*.json 은 안 읽음).
+
+어디서 읽는지는 Source: StoredSource(work_name) 가 MinIO raw/<영상>/manifest.json 으로 가장 최근 실행(4자리 해시 폴더)의
+analyzer.json(bundle_key)과 옆 파일 폴더(raw_prefix)를 찾는다. 다시 분석하면 새 실행 폴더라 예전 실행은 그대로 남는다 (12-04).
+LocalSource(폴더) 는 테스트·옛 폴더용 (같은 이름의 파일).
 
 Video.results 에 analyzer.json 을 통째로 두고, 엔드포인트는 여기 함수로 꺼낸다.
 버전은 장르별 semver (analyzer pipeline/game/bundle.py · pipeline/drama/bundle.py 의 SCHEMA_VERSION).
@@ -9,7 +12,50 @@ Video.results 에 analyzer.json 을 통째로 두고, 엔드포인트는 여기 
 import json
 from pathlib import Path
 
-SUPPORTED = {"lol": 2, "drama": 3}  # 장르 → 읽을 수 있는 schema_version 앞자리 (major)
+SUPPORTED = {"lol": 2, "drama": 3}  # 장르 정의를 못 읽을 때 쓰는 값. 기준은 장르 정의 schema_major (analyzer genres.py)
+
+
+class LocalSource:
+    """폴더에서 읽는다 (테스트). analyzer.json · <옆 파일>.json 이 한 폴더에."""
+
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+
+    @property
+    def manifest(self) -> dict:
+        return {"bundle_key": "analyzer.json"} if (self.folder / "analyzer.json").exists() else {}
+
+    def json(self, name: str) -> dict | None:
+        path = self.folder / f"{name}.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def face_key(self, thumb_path: str) -> str | None:
+        return None  # 로컬 썸네일은 저장소 주소가 없다
+
+
+class StoredSource:
+    """MinIO 에서 읽는다 (analyzer pipeline/store.py 가 올린 것).
+    raw/<영상>/manifest.json → 가장 최근 실행의 bundle_key(analyzer.json) · raw_prefix(raw/<영상>/<실행>/, 옆 파일·얼굴)."""
+
+    def __init__(self, work_name: str):
+        from config import storage
+
+        self.storage = storage
+        self.manifest = storage.get_json(f"raw/{work_name}/manifest.json") or {}
+        self.prefix = self.manifest.get("raw_prefix") or f"raw/{work_name}/"  # 실행 폴더가 없던 옛 manifest 는 영상 폴더
+
+    def json(self, name: str) -> dict | None:
+        if name == "analyzer":
+            key = self.manifest.get("bundle_key")
+            return self.storage.get_json(key) if key else None
+        return self.storage.get_json(f"{self.prefix}{name}.json")
+
+    def face_key(self, thumb_path: str) -> str | None:
+        return self.prefix + thumb_path  # raw/<영상>/<실행>/faces/F1/5.0.jpg (공개 읽기)
+
+
+def source(src) -> "LocalSource | StoredSource":
+    return LocalSource(src) if isinstance(src, (str, Path)) else src
 
 
 class UnsupportedBundle(ValueError):
@@ -30,6 +76,17 @@ def genre_of(data: dict | None) -> str | None:
     return (h.get("video") or {}).get("genre") or h.get("genre")
 
 
+def supported() -> dict[str, int]:
+    """장르 → 읽을 수 있는 앞자리. 장르 정의(schema_major)를 쓰고, 못 읽으면 SUPPORTED."""
+    from domain.common import genres
+
+    try:
+        got = {k: g.schema_major for k, g in genres.all().items() if g.schema_major}
+    except Exception:  # noqa: BLE001 — 저장소·DB 를 못 씀 (DB 없는 테스트 포함): 기본값
+        got = {}
+    return got or SUPPORTED
+
+
 def check(data: dict) -> dict:
     """읽을 수 있는 analyzer.json 이면 그대로 돌려준다.
 
@@ -38,30 +95,36 @@ def check(data: dict) -> dict:
     """
     genre = genre_of(data)
     version = data.get("schema_version")
-    if genre not in SUPPORTED or major(version) != SUPPORTED[genre]:
+    known = supported()
+    if genre not in known or major(version) != known[genre]:
         raise UnsupportedBundle(f"지원하지 않는 analyzer.json 입니다 (genre={genre}, schema_version={version}). 분석을 다시 돌려 주세요")
     return data
 
 
-def read(folder: Path) -> dict | None:
-    """outputs/<이름>/analyzer.json. 없으면 None.
+def read(src) -> dict | None:
+    """최종 analyzer.json. 없으면 None. src: StoredSource · LocalSource · 폴더 경로.
 
     Raises:
         UnsupportedBundle: 옛 형식 (check).
     """
-    path = folder / "analyzer.json"
-    if not path.exists():
-        return None
-    return check(json.loads(path.read_text(encoding="utf-8")))
+    data = source(src).json("analyzer")
+    return check(data) if data is not None else None
 
 
-PART_NAMES = ("show", "faces", "cuts", "highlights", "run")  # 드라마 analyzer.json 옆 파일 (analyzer pipeline/drama/bundle.py PART_FILES)
+def part_names(genre: str | None) -> tuple[str, ...]:
+    """그 장르의 analyzer.json 옆 파일 이름 (장르 정의 side_files, 드라마 show · faces · cuts · highlights · run)."""
+    from domain.common import genres
+
+    try:
+        known = genres.all()
+        return tuple(known[genre].side_files) if genre in known else ()
+    except Exception:  # noqa: BLE001 — 저장소·DB 를 못 씀: 기본값
+        return ("show", "faces", "cuts", "highlights", "run") if genre == "drama" else ()
 
 
-def read_part(folder: Path, name: str) -> dict | None:
-    """analyzer.json 옆 파일 outputs/<이름>/<name>.json (드라마 show · faces · cuts · highlights · run). 없으면 None."""
-    path = folder / f"{name}.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+def read_part(src, name: str) -> dict | None:
+    """analyzer.json 옆 파일 <name>.json. 없으면 None."""
+    return source(src).json(name)
 
 
 def num(ref) -> int:

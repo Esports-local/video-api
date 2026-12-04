@@ -7,11 +7,11 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.exceptions import ApiError, get_or_404
-from domain.common import bundle, genres, runlog
+from domain.common import bundle, genres, runlog, sources
 from domain.common.games import analyzer, cuts, jobs, reviews
 from domain.drama.models import DramaEpisode
 from domain.esport.models import LolGame
-from domain.common.models import CutAdded, CutReview, Video, LineReview
+from domain.common.models import CutAdded, CutReview, LineAdded, Video, LineReview
 from domain.esport.lol.screen import snapshot, static_values
 
 GAME_NOT_FOUND = "영상을 찾을 수 없습니다"
@@ -90,7 +90,7 @@ def _detail(v: Video, job: dict | None) -> dict:
         progress = {"current_stage": job.get("current_stage"), "stages": job.get("stages"),
                     "elapsed_sec": job.get("elapsed_sec")}
     return {**_summary(v), "video": v.video_name or None,
-            "video_url": analyzer.video_file_url(v.playback_name or v.video_name), "stages": _stages(v),
+            "video_url": sources.file_url(v.playback_name or v.video_name), "stages": _stages(v),
             "progress": progress, "error": v.error or None, "match": _match(v)}
 
 
@@ -159,7 +159,7 @@ def game_list(request):
 
     data = request.data
     name = data.get("video") or ""
-    source = next((s for s in analyzer.list_videos() if s["name"] == name), None)
+    source = next((s for s in sources.list_videos() if s["name"] == name), None)
     if source is None:
         raise ApiError(f"영상이 없습니다: {name}", 404)
     if not source["selectable"]:
@@ -240,7 +240,7 @@ def source_list(request):
     registered = {v.video_name: v.id for v in Video.objects.exclude(video_name="")}
     by_work = {v.work_name: v.id for v in Video.objects.all()}
     out = []
-    for s in analyzer.list_videos():
+    for s in sources.list_videos():
         game_id = registered.get(s["name"]) or by_work.get(s["name"].rsplit(".", 1)[0])
         out.append({**s, "game_id": game_id})
     return Response(out)
@@ -271,9 +271,13 @@ def _drama_screen(v: Video):
     return screen
 
 
-@extend_schema(tags=["games"], summary="4. 대사 + 그 시점 화면 정보(LoL 경기 시간·킬·선수, 드라마 말한 사람·화면 인물) + 검수")
-@api_view(["GET"])
+@extend_schema(methods=["GET"], tags=["games"],
+               summary="4. 대사 + 그 시점 화면 정보(LoL 경기 시간·킬·선수, 드라마 말한 사람·화면 인물) + 검수 (+ 사람이 추가한 대사)")
+@extend_schema(methods=["POST"], tags=["games"], summary="26. 대사 추가 (ASR 가 놓친 대사)")
+@api_view(["GET", "POST"])
 def game_lines(request, pk: int):
+    if request.method == "POST":
+        return _line_add(request, pk)
     v = _video(pk)
     lines = _lines(v)
     runs = (bundle.header(v.results).get("screen") or {}).get("runs") or []
@@ -291,10 +295,89 @@ def game_lines(request, pk: int):
                     "subtitle": (line.get("subtitle") or {}).get("text"),  # 드라마: 한국어가 아닌 대사의 화면 한국어 자막 (없으면 null)
                     "screen": drama(line) if drama else snapshot(runs, mid, statics) if runs else {},
                     "review": reviews.as_json(checked.get(line["id"]))})
+    for a in v.lines_added.all():  # 사람이 추가한 대사 (26번): id null · added_id, 시간순으로 섞는다
+        if (lo is None or a.start_sec >= lo) and (hi is None or a.start_sec <= hi):
+            out.append(reviews.added_json(a))
+    out.sort(key=lambda x: x["start_sec"])
     return Response(out)
 
 
-@extend_schema(tags=["games"], summary="13. 대사 검수 저장 (고친 문장, 검수 O/X, 드라마 말한 사람 speaker)")
+def _speaker_ok(v: Video, speaker) -> None:
+    cast = {f"char-{c.tmdb_person_id}" for c in v.cast.all()}  # DB 출연진 (show.json 을 저장할 때 채움)
+    if not isinstance(speaker, str) or (speaker and speaker not in cast):
+        raise ApiError("speaker 는 이 영상 출연진 id(char-<배우 id>) 또는 빈 문자열입니다")
+
+
+def _added_fields(data, a: LineAdded | None = None) -> dict:
+    """26·27번 본문 검사. a 가 있으면(27번) 준 칸만."""
+    out = {}
+    for k in ("start_sec", "end_sec"):
+        if k in data or a is None:
+            x = data.get(k)
+            if k == "end_sec" and x is None and a is None:
+                continue
+            if isinstance(x, bool) or not isinstance(x, (int, float)) or x < 0:
+                raise ApiError(f"{k} 는 0 이상의 숫자입니다")
+            out[k] = float(x)
+    start = out.get("start_sec", a.start_sec if a else None)
+    out.setdefault("end_sec", a.end_sec if a else start + 2.0)  # 끝을 안 주면 시작 + 2초
+    if out["end_sec"] <= start:
+        raise ApiError("end_sec 는 start_sec 보다 커야 합니다")
+    if "text" in data or a is None:
+        text = data.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ApiError("text 는 비어 있지 않은 문자열이어야 합니다")
+        out["text"] = text.strip()
+    if "verdict" in data:
+        if data["verdict"] not in (None, "", "pass", "fail"):
+            raise ApiError("verdict 는 pass, fail, null 중 하나입니다")
+        out["verdict"] = data["verdict"] or ""
+    return out
+
+
+def _line_add(request, pk: int):
+    v = _video(pk)
+    if "asr" not in _done(v):
+        raise Http404("대사 결과가 없습니다")
+    fields = _added_fields(request.data)
+    speaker = request.data.get("speaker") or ""
+    if speaker:
+        _speaker_ok(v, speaker)
+    a = LineAdded.objects.create(video=v, speaker=speaker, **fields)
+    return Response(reviews.added_json(a), status=201)
+
+
+@extend_schema(tags=["games"], summary="27. 추가한 대사 고치기 (문장 · 시간 · 통과·불통 · 말한 사람)")
+@api_view(["POST"])
+def game_line_added(request, pk: int, added_id: int):
+    v = _video(pk)
+    a = v.lines_added.filter(pk=added_id).first()
+    if a is None:
+        raise Http404("추가한 대사를 찾을 수 없습니다")
+    if not any(k in request.data for k in ("start_sec", "end_sec", "text", "verdict", "speaker")):
+        raise ApiError("start_sec · end_sec · text · verdict · speaker 중 하나는 보내야 합니다")
+    fields = _added_fields(request.data, a)
+    if "speaker" in request.data:
+        _speaker_ok(v, request.data["speaker"])
+        fields["speaker"] = request.data["speaker"]
+    for k, x in fields.items():
+        setattr(a, k, x)
+    a.save()
+    return Response(reviews.added_json(a))
+
+
+@extend_schema(tags=["games"], summary="28. 추가한 대사 지우기")
+@api_view(["POST"])
+def game_line_added_remove(request, pk: int, added_id: int):
+    v = _video(pk)
+    a = v.lines_added.filter(pk=added_id).first()
+    if a is None:
+        raise Http404("추가한 대사를 찾을 수 없습니다")
+    a.delete()
+    return Response({"added_id": added_id, "removed": True})
+
+
+@extend_schema(tags=["games"], summary="13. 대사 검수 저장 (고친 문장, 통과·불통 verdict 또는 검수 O/X, 드라마 말한 사람 speaker)")
 @api_view(["POST"])
 def game_line_review(request, pk: int, line_id: int):
     v = _video(pk)
@@ -302,12 +385,14 @@ def game_line_review(request, pk: int, line_id: int):
     if line is None:
         raise Http404("대사를 찾을 수 없습니다")
     text, reviewed, speaker = request.data.get("text"), request.data.get("reviewed"), request.data.get("speaker")
-    if text is None and reviewed is None and speaker is None:
-        raise ApiError("text · reviewed · speaker 중 하나는 보내야 합니다")
+    has_verdict = "verdict" in request.data
+    verdict = request.data.get("verdict")
+    if text is None and reviewed is None and speaker is None and not has_verdict:
+        raise ApiError("text · reviewed · verdict · speaker 중 하나는 보내야 합니다")
+    if has_verdict and verdict not in (None, "", "pass", "fail"):
+        raise ApiError("verdict 는 pass, fail, null 중 하나입니다")
     if speaker is not None:  # 드라마: 말한 사람 (출연진 id, "" 이면 지움)
-        cast = {f"char-{c.tmdb_person_id}" for c in v.cast.all()}  # DB 출연진 (show.json 을 저장할 때 채움)
-        if not isinstance(speaker, str) or (speaker and speaker not in cast):
-            raise ApiError("speaker 는 이 영상 출연진 id(char-<배우 id>) 또는 빈 문자열입니다")
+        _speaker_ok(v, speaker)
     if text is not None and (not isinstance(text, str) or not text.strip()):
         raise ApiError("text 는 비어 있지 않은 문자열이어야 합니다")
     if reviewed is not None and not isinstance(reviewed, bool):
@@ -315,12 +400,15 @@ def game_line_review(request, pk: int, line_id: int):
     r = reviews.current(v, [line]).get(line_id)
     if r is None:  # 처음 검수하거나 asr 를 다시 돌려 원문이 바뀜 → 새로 시작
         r = LineReview.objects.filter(video=v, line_id=line_id).first() or LineReview(video=v, line_id=line_id)
-        r.asr_text, r.text, r.reviewed, r.speaker = line["text"], "", False, ""
+        r.asr_text, r.text, r.reviewed, r.verdict, r.speaker = line["text"], "", False, "", ""
     if text is not None:
         text = text.strip()
         r.text = "" if text == line["text"] else text  # 원문과 같으면 안 고친 것
-    if reviewed is not None:
-        r.reviewed = reviewed
+    if reviewed is not None:  # 예전 O/X: O = 통과, X = 미검수
+        r.reviewed, r.verdict = reviewed, "pass" if reviewed else ""
+    if has_verdict:  # 통과·불통 (12-04, 컷 검수와 같은 방식)
+        r.verdict = verdict or ""
+        r.reviewed = bool(r.verdict)
     if speaker is not None:
         r.speaker = speaker
     r.save()

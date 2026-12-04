@@ -37,6 +37,7 @@ class Video(models.Model):
     # 단계 상태 [{stage, status(done · failed), elapsed_sec, error}]: 드라마 run.json, LoL analyzer.json header.stages · stages_failed
     run_log = models.JSONField(default=list, blank=True)
     results = models.JSONField(default=dict, blank=True)  # analyzer.json 전체
+    scene_index = models.JSONField(default=dict, blank=True)  # 검색용 장면 목록 (analyzer raw/<영상>/<실행>/scene_index.json, 18번)
     # segments 단계가 감지한 원래 장면 전환 [{id(정수), start_sec, end_sec, kind, black}] (컷 검수 19~22번):
     # 드라마 cuts.json, LoL analyzer.json header.transitions (앞뒤 구간 before · after 도 있음)
     transitions = models.JSONField(default=list, blank=True)
@@ -54,7 +55,7 @@ class LineReview(models.Model):
     """해설 대사 하나의 사람 검수. analyzer 결과(Video.results)와 따로 두어 분석을 다시 돌려도 남는다.
 
     - text: 사람이 고친 문장. 비어 있으면 ASR 원문 그대로 (안 고침). 번역할 때 ASR 원문 대신 쓴다
-    - reviewed: 검수했는지 (화면의 O / X)
+    - reviewed: 검수했는지 (화면의 O / X). verdict: 통과 pass · 불통 fail (12-04, 빈 값 = 미검수)
     - asr_text: 검수할 때의 ASR 원문. 지금 ASR 원문과 다르면 (asr 를 다시 돌림) 이 검수는 쓰지 않는다
     - speaker: 사람이 정한 말한 사람 (드라마 인물 id char-<TMDB 배우 id>, 비면 안 정함). analyzer voice 단계 이름표로 넘긴다 (12-01)
     """
@@ -64,6 +65,8 @@ class LineReview(models.Model):
     asr_text = models.TextField()
     text = models.TextField(blank=True)
     reviewed = models.BooleanField(default=False)
+    # 통과·불통 (12-04, 컷 검수와 같은 방식). reviewed 는 판정이 있으면 True (예전 O 는 통과로 본다)
+    verdict = models.CharField(max_length=4, blank=True, default="")
     speaker = models.CharField(max_length=40, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -117,6 +120,22 @@ class CutAdded(models.Model):
         ordering = ["video_id", "start_sec"]
 
 
+class LineAdded(models.Model):
+    """ASR 가 놓친 대사를 사람이 추가한 것 (스펙 26~28번, 12-04). asr 결과와 따로 두어 다시 분석해도 남는다.
+    4번 /lines 에 id null · added_id 로 섞여 나오고, 말한 사람은 voice 이름표로도 넘긴다. 분석 결과 파일은 안 바꾼다."""
+
+    video = models.ForeignKey(Video, on_delete=models.CASCADE, related_name="lines_added")
+    start_sec = models.FloatField()
+    end_sec = models.FloatField()
+    text = models.TextField()
+    speaker = models.CharField(max_length=40, blank=True)  # 드라마 출연진 id char-<배우 id>, 비면 안 정함
+    verdict = models.CharField(max_length=4, blank=True, default="pass")  # 사람이 넣은 것이라 통과로 시작
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["video_id", "start_sec"]
+
+
 class ShortStatus(models.TextChoices):
     QUEUED = "queued"
     RENDERING = "rendering"
@@ -153,12 +172,13 @@ class Short(models.Model):
 
 
 class GenreDef(models.Model):
-    """analyzer GET /genres 를 받아 둔 장르 정의 (12-01: 장르별 단계의 기준은 analyzer pipeline/genres.py 하나).
-    analyzer 가 꺼져 있어도 마지막으로 받은 값으로 영상 상세·단계 검사가 된다 (domain/common/genres.py)."""
+    """MinIO config/genres.json(analyzer 가 씀)을 받아 둔 장르 정의 (기준은 analyzer pipeline/genres.py 하나).
+    저장소가 꺼져 있어도 마지막으로 받은 값으로 영상 상세·단계 검사가 된다 (domain/common/genres.py)."""
 
     key = models.CharField(max_length=20, primary_key=True)  # lol · drama
     stages = models.JSONField(default=list)                  # 실행 순서
     order = models.IntegerField(default=0)                   # analyzer 응답 순서 (ui 장르 탭 순서)
+    definition = models.JSONField(default=dict)              # 장르 정의 한 줄 그대로 (이름·업로드 칸·탭·숏폼 설정 …)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
