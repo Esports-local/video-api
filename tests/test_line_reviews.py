@@ -40,6 +40,17 @@ class LineReviewTest(TestCase):
         # 원문과 같은 문장을 보내면 안 고친 것으로
         self.assertIsNone(self.post(1, {"text": "캐리아 좋아요"}).json()["review"]["text"])
 
+    def test_verdict_pass_fail(self):
+        """통과·불통 (12-04, 컷 검수와 같은 방식). 예전 O 는 통과, X 는 미검수."""
+        r = self.post(1, {"verdict": "fail"}).json()["review"]
+        self.assertEqual((r["verdict"], r["reviewed"]), ("fail", True))
+        r = self.post(1, {"verdict": None}).json()["review"]
+        self.assertEqual((r["verdict"], r["reviewed"]), (None, False))
+        self.assertEqual(self.post(2, {"reviewed": True}).json()["review"]["verdict"], "pass")
+        LineReview.objects.filter(line_id=2).update(verdict="")  # 12-04 전에 O 로 저장한 것
+        self.assertEqual(self.lines()[2]["review"]["verdict"], "pass")
+        self.assertEqual(self.post(1, {"verdict": "ok"}).status_code, 400)
+
     def test_errors(self):
         self.assertEqual(self.post(1, {}).status_code, 400)
         self.assertEqual(self.post(1, {"text": "  "}).status_code, 400)

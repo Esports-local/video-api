@@ -7,7 +7,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from core.exceptions import ApiError, get_or_404
-from domain.common import bundle, genres, runlog
+from domain.common import bundle, genres, runlog, sources
 from domain.common.games import analyzer, cuts, jobs, reviews
 from domain.drama.models import DramaEpisode
 from domain.esport.models import LolGame
@@ -90,7 +90,7 @@ def _detail(v: Video, job: dict | None) -> dict:
         progress = {"current_stage": job.get("current_stage"), "stages": job.get("stages"),
                     "elapsed_sec": job.get("elapsed_sec")}
     return {**_summary(v), "video": v.video_name or None,
-            "video_url": analyzer.video_file_url(v.playback_name or v.video_name), "stages": _stages(v),
+            "video_url": sources.file_url(v.playback_name or v.video_name), "stages": _stages(v),
             "progress": progress, "error": v.error or None, "match": _match(v)}
 
 
@@ -159,7 +159,7 @@ def game_list(request):
 
     data = request.data
     name = data.get("video") or ""
-    source = next((s for s in analyzer.list_videos() if s["name"] == name), None)
+    source = next((s for s in sources.list_videos() if s["name"] == name), None)
     if source is None:
         raise ApiError(f"영상이 없습니다: {name}", 404)
     if not source["selectable"]:
@@ -240,7 +240,7 @@ def source_list(request):
     registered = {v.video_name: v.id for v in Video.objects.exclude(video_name="")}
     by_work = {v.work_name: v.id for v in Video.objects.all()}
     out = []
-    for s in analyzer.list_videos():
+    for s in sources.list_videos():
         game_id = registered.get(s["name"]) or by_work.get(s["name"].rsplit(".", 1)[0])
         out.append({**s, "game_id": game_id})
     return Response(out)
@@ -294,7 +294,7 @@ def game_lines(request, pk: int):
     return Response(out)
 
 
-@extend_schema(tags=["games"], summary="13. 대사 검수 저장 (고친 문장, 검수 O/X, 드라마 말한 사람 speaker)")
+@extend_schema(tags=["games"], summary="13. 대사 검수 저장 (고친 문장, 통과·불통 verdict 또는 검수 O/X, 드라마 말한 사람 speaker)")
 @api_view(["POST"])
 def game_line_review(request, pk: int, line_id: int):
     v = _video(pk)
@@ -302,8 +302,12 @@ def game_line_review(request, pk: int, line_id: int):
     if line is None:
         raise Http404("대사를 찾을 수 없습니다")
     text, reviewed, speaker = request.data.get("text"), request.data.get("reviewed"), request.data.get("speaker")
-    if text is None and reviewed is None and speaker is None:
-        raise ApiError("text · reviewed · speaker 중 하나는 보내야 합니다")
+    has_verdict = "verdict" in request.data
+    verdict = request.data.get("verdict")
+    if text is None and reviewed is None and speaker is None and not has_verdict:
+        raise ApiError("text · reviewed · verdict · speaker 중 하나는 보내야 합니다")
+    if has_verdict and verdict not in (None, "", "pass", "fail"):
+        raise ApiError("verdict 는 pass, fail, null 중 하나입니다")
     if speaker is not None:  # 드라마: 말한 사람 (출연진 id, "" 이면 지움)
         cast = {f"char-{c.tmdb_person_id}" for c in v.cast.all()}  # DB 출연진 (show.json 을 저장할 때 채움)
         if not isinstance(speaker, str) or (speaker and speaker not in cast):
@@ -315,12 +319,15 @@ def game_line_review(request, pk: int, line_id: int):
     r = reviews.current(v, [line]).get(line_id)
     if r is None:  # 처음 검수하거나 asr 를 다시 돌려 원문이 바뀜 → 새로 시작
         r = LineReview.objects.filter(video=v, line_id=line_id).first() or LineReview(video=v, line_id=line_id)
-        r.asr_text, r.text, r.reviewed, r.speaker = line["text"], "", False, ""
+        r.asr_text, r.text, r.reviewed, r.verdict, r.speaker = line["text"], "", False, "", ""
     if text is not None:
         text = text.strip()
         r.text = "" if text == line["text"] else text  # 원문과 같으면 안 고친 것
-    if reviewed is not None:
-        r.reviewed = reviewed
+    if reviewed is not None:  # 예전 O/X: O = 통과, X = 미검수
+        r.reviewed, r.verdict = reviewed, "pass" if reviewed else ""
+    if has_verdict:  # 통과·불통 (12-04, 컷 검수와 같은 방식)
+        r.verdict = verdict or ""
+        r.reviewed = bool(r.verdict)
     if speaker is not None:
         r.speaker = speaker
     r.save()

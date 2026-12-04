@@ -8,7 +8,7 @@ from django.test import TestCase
 
 from core.exceptions import ApiError
 from domain.common.games import jobs
-from domain.common import outputs
+from domain.common import bundle
 from domain.common.models import Video
 from tests import bundles
 
@@ -24,12 +24,14 @@ class GameJobTest(TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         bundles.write(Path(self.tmp.name) / "game_1080", bundles.lol(duration=60.0))
-        patches = [mock.patch("domain.common.games.analyzer.list_videos", return_value=SOURCES),
+        patches = [mock.patch("domain.common.sources.list_videos", return_value=SOURCES),
                    mock.patch("domain.common.games.analyzer.start_job", return_value={"status": "running"}),
                    # 실제 analyzer 에 묻지 않게: 기본은 "진행 중"
                    mock.patch("domain.common.games.analyzer.get_job", return_value={"status": "running", "current_stage": None,
                                                                         "stages": [], "elapsed_sec": 0.0}),
-                   mock.patch.object(outputs, "OUTPUTS_ROOT", Path(self.tmp.name))]
+                   # MinIO 대신 임시 폴더에서 읽는다 (결과 위치: raw/<영상>/manifest.json → analyzer.json)
+                   mock.patch("domain.common.games.jobs.stored",
+                              side_effect=lambda name: bundle.LocalSource(Path(self.tmp.name) / name))]
         self.mocks = [p.start() for p in patches]
         self.addCleanup(mock.patch.stopall)
         self.addCleanup(self.tmp.cleanup)

@@ -12,7 +12,9 @@ def current(v: Video, lines: list[dict]) -> dict[int, LineReview]:
 def as_json(r: LineReview | None) -> dict | None:
     if r is None:
         return None
-    return {"text": r.text or None, "reviewed": r.reviewed, "speaker": r.speaker or None, "updated_at": r.updated_at.isoformat()}
+    verdict = r.verdict or ("pass" if r.reviewed else None)  # 예전 O 는 통과
+    return {"text": r.text or None, "reviewed": r.reviewed, "verdict": verdict, "speaker": r.speaker or None,
+            "updated_at": r.updated_at.isoformat()}
 
 
 def speaker_labels(v: Video, lines: list[dict]) -> list[dict]:
