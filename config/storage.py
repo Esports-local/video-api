@@ -4,14 +4,15 @@
 - 브라우저용 주소는 S3_PUBLIC_ENDPOINT_URL 로 만든다 (public_url, 공개 경로만)
 
 버킷 구조 (12-04, analyzer 가 결과를 올리고 api 는 읽기만 한다. analyzer pipeline/store.py)
-- raw/<영상>/            분석 중간 결과를 파일마다 따로 (work/*.json, 드라마 옆 파일, scene_index.json, faces/, manifest.json)
-- lol/… · drama/…        최종 analyzer.json 하나 (위치는 raw/<영상>/manifest.json 의 bundle_key)
+- raw/<영상>/manifest.json   가장 최근 실행과 실행 목록(시간순)
+- raw/<영상>/<실행>/      실행 하나(4자리 해시)의 중간 결과를 파일마다 따로 (work/*.json, 드라마 옆 파일, scene_index.json, faces/)
+- lol/… · drama/…/<영상>/<실행>/analyzer.json   최종 결과 (위치는 raw/<영상>/manifest.json 의 bundle_key). 다시 분석해도 덮어쓰지 않음
 - shorts/<key>.mp4       숏폼 (analyzer 가 렌더해 올림)
 - config/genres.json     장르 정의 (analyzer pipeline/genres.py export)
 
 공개 범위
 - shorts/ 는 공개 읽기 (버킷 정책). 브라우저가 숏폼 mp4 를 서명 없는 public_url 로 바로 재생한다.
-- raw/<영상>/faces/ 도 공개 읽기: 드라마 등장인물 얼굴 썸네일 (DB 에 주소를 두고 오래 쓰므로 만료되는 presigned 가 아님).
+- raw/<영상>/<실행>/faces/ 도 공개 읽기: 드라마 등장인물 얼굴 썸네일 (DB 에 주소를 두고 오래 쓰므로 만료되는 presigned 가 아님).
 - 나머지는 비공개. api 가 내부 클라이언트로 읽는다.
 
 DB에는 key 만 저장한다 (예: shorts/<key>.mp4).

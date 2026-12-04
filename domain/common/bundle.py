@@ -1,7 +1,7 @@
 """analyzer.json 읽기. api 는 MinIO 에서 최종 analyzer.json 과 옆 파일(read_part)만 읽는다 (12-04, 단계 파일 work/*.json 은 안 읽음).
 
-어디서 읽는지는 Source: StoredSource(work_name) 가 MinIO raw/<영상>/manifest.json 으로 결과 위치를 찾는다.
-사람 수정을 넣어 분석한 수정본(review_key, analyzer_review.json)이 있으면 그것을, 없으면 원본(bundle_key, analyzer.json)을 읽는다 (12-04).
+어디서 읽는지는 Source: StoredSource(work_name) 가 MinIO raw/<영상>/manifest.json 으로 가장 최근 실행(4자리 해시 폴더)의
+analyzer.json(bundle_key)과 옆 파일 폴더(raw_prefix)를 찾는다. 다시 분석하면 새 실행 폴더라 예전 실행은 그대로 남는다 (12-04).
 LocalSource(폴더) 는 테스트·옛 폴더용 (같은 이름의 파일).
 
 Video.results 에 analyzer.json 을 통째로 두고, 엔드포인트는 여기 함수로 꺼낸다.
@@ -35,18 +35,18 @@ class LocalSource:
 
 class StoredSource:
     """MinIO 에서 읽는다 (analyzer pipeline/store.py 가 올린 것).
-    raw/<영상>/manifest.json → review_key(수정본) 또는 bundle_key(원본), 옆 파일은 raw/<영상>/<이름>.json."""
+    raw/<영상>/manifest.json → 가장 최근 실행의 bundle_key(analyzer.json) · raw_prefix(raw/<영상>/<실행>/, 옆 파일·얼굴)."""
 
     def __init__(self, work_name: str):
         from config import storage
 
         self.storage = storage
-        self.prefix = f"raw/{work_name}/"
-        self.manifest = storage.get_json(self.prefix + "manifest.json") or {}
+        self.manifest = storage.get_json(f"raw/{work_name}/manifest.json") or {}
+        self.prefix = self.manifest.get("raw_prefix") or f"raw/{work_name}/"  # 실행 폴더가 없던 옛 manifest 는 영상 폴더
 
     def json(self, name: str) -> dict | None:
         if name == "analyzer":
-            key = self.manifest.get("review_key") or self.manifest.get("bundle_key")
+            key = self.manifest.get("bundle_key")
             return self.storage.get_json(key) if key else None
         return self.storage.get_json(f"{self.prefix}{name}.json")
 

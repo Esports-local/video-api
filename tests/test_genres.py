@@ -39,8 +39,8 @@ class GenresTest(TestCase):
         """0025 마이그레이션 전에 받은 줄(정의 칸이 빔)은 10분을 기다리지 않고 바로 다시 읽는다 (코드 리뷰 12-04)."""
         genres.all()
         GenreDef.objects.update(definition={})  # 방금 받았지만 정의가 빔
-        genres._last_try = 0.0
-        self.assertEqual(genres.of("drama").definition["shorts"]["layout"], "drama")  # 10분 안 지났어도 바로
+        genres._last_try, genres._last_failed = genres.time.monotonic(), False  # 방금 읽었어도(성공)
+        self.assertEqual(genres.of("drama").definition["shorts"]["layout"], "drama")  # 10분·60초 기다리지 않고 바로
         self.assertTrue(all(GenreDef.objects.values_list("definition", flat=True)))
         # 저장소가 꺼졌으면 빈 정의라도 60초 안에는 다시 묻지 않는다 (요청마다 기다리지 않게)
         GenreDef.objects.update(definition={})

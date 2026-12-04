@@ -53,4 +53,4 @@ docker compose exec api python manage.py import_outputs <결과 이름> --match 
 ```
 - `import_outputs`: analyzer 가 MinIO 에 올린 결과(`raw/<이름>/manifest.json` → analyzer.json)를 영상으로 저장한다. 올리지 않은 결과는 analyzer 에서 `python -m pipeline.store outputs/<이름>`
 - 원본 영상 재생 주소는 api `API_PUBLIC_URL/videos/{name}/file`(기본 `http://localhost:8002`, 영상 폴더 `VIDEOS_DIR` 읽기 전용 마운트). analyzer 는 compose 안 주소 `MAIN_URL` 로만 부른다
-- MinIO 버킷 `vod`: `raw/<영상>/`(중간 결과 · 얼굴 · scene_index) · `lol/<리그>/<경기>/<세트>/<영상>/analyzer.json` · `drama/<작품>/<회차>/<영상>/analyzer.json` (같은 폴더 `analyzer_review.json` 은 사람 수정을 넣어 분석한 수정본, 있으면 이것을 읽는다 · `history/` 는 이전 내용) · `shorts/<key>.mp4` · `config/genres.json`(장르 정의). 쓰는 쪽은 analyzer, api 는 읽기만 (숏폼 지우기 제외)
+- MinIO 버킷 `vod`: 분석 한 번(실행)마다 4자리 해시 폴더 — `raw/<영상>/<실행>/`(중간 결과 · 얼굴 · scene_index) · `lol/<리그>/<경기>/<세트>/<영상>/<실행>/analyzer.json` · `drama/<작품>/<회차>/<영상>/<실행>/analyzer.json`. 다시 분석해도 덮어쓰지 않고, api 는 `raw/<영상>/manifest.json` 의 가장 최근 실행을 읽는다 · `shorts/<key>.mp4` · `config/genres.json`(장르 정의). 쓰는 쪽은 analyzer, api 는 읽기만 (숏폼 지우기 제외)

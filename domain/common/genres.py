@@ -20,6 +20,7 @@ REFRESH_SEC = 600   # 받아 둔 정의가 이보다 오래되면 다시 읽는�
 RETRY_SEC = 60      # 저장소에 못 닿았으면 이만큼은 다시 읽지 않는다 (요청마다 기다리지 않게)
 GENRES_KEY = "config/genres.json"
 _last_try = 0.0
+_last_failed = False  # 마지막으로 저장소에 물었을 때 못 닿았는지
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,7 @@ def _load() -> list[dict]:
 
 def refresh(force: bool = False) -> None:
     """config/genres.json → GenreDef 표. 못 읽으면 표를 그대로 둔다 (force 면 오류를 올린다)."""
-    global _last_try
+    global _last_try, _last_failed
     from django.utils import timezone
 
     from domain.common.models import GenreDef
@@ -82,12 +83,15 @@ def refresh(force: bool = False) -> None:
     _last_try = time.monotonic()
     try:
         got = _load()
+        _last_failed = False
     except ApiError:
+        _last_failed = True
         if force:
             raise
         log.warning("장르 정의를 못 읽어 마지막 값을 씁니다")
         return
     if not got:  # 빈 파일(analyzer 가 아직 안 씀 등)로 장르 정의를 다 지우지 않는다 (코드 리뷰 12-02)
+        _last_failed = True  # 빈 답도 못 받은 것과 같다 (60초는 다시 묻지 않음)
         log.warning("장르 정의가 비어 있어 마지막 값을 씁니다")
         if force:
             raise ApiError("장르 정의가 비어 있습니다. analyzer 가 MinIO 에 config/genres.json 을 썼는지 확인하세요", 502)
@@ -113,7 +117,9 @@ def all() -> dict[str, Genre]:  # noqa: A001 (genres.all() 로 부른다)
     # 정의 칸이 빈 줄(0025 마이그레이션 전에 받은 것)은 받아 둔 것이 없는 것과 같다: 10분 기다리지 않고 바로 다시 읽는다 (12-04 코드 리뷰)
     empty = not rows or any(not r.definition for r in rows)
     stale = empty or (timezone.now() - min(r.updated_at for r in rows)).total_seconds() > REFRESH_SEC
-    if stale and (not rows or time.monotonic() - _last_try > RETRY_SEC):  # 빈 정의도 저장소에 못 닿았으면 60초는 다시 묻지 않는다
+    # 빈 정의는 바로 다시 읽되, 바로 전에 저장소에 못 닿았으면 60초는 다시 묻지 않는다 (요청마다 기다리지 않게)
+    retry_now = not rows or (empty and not _last_failed)
+    if stale and (retry_now or time.monotonic() - _last_try > RETRY_SEC):
         refresh(force=not rows)
         rows = list(GenreDef.objects.all())
     return {r.key: Genre(r.key, tuple(r.stages), r.definition or {}) for r in rows}
