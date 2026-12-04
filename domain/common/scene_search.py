@@ -190,11 +190,12 @@ def pick(rest: str, text: str, scenes: list[dict]) -> tuple[list[str], str | Non
 # ---------------------------------------------------------------- 검색
 
 
-def describe(cond: dict) -> str:
-    """조건을 사람이 읽을 한 줄로 (안내 문구용)."""
-    parts = [p["name"] + (f"({p['role']})" if p.get("role") else "") for p in cond.get("people") or []]
-    parts += [f"행동 {cond['action']}"] if cond.get("action") else []
-    parts += [f"태그 {t}" for t in cond.get("tags") or []]
+def describe(cond: dict, labels: dict | None = None) -> str:
+    """조건을 사람이 읽을 한 줄로 (안내 문구용). 값은 장르 정의 scene_labels 의 한글 이름표로."""
+    lab = lambda x: (labels or {}).get(x) or x  # noqa: E731
+    parts = [p["name"] + (f"({lab(p['role'])})" if p.get("role") else "") for p in cond.get("people") or []]
+    parts += [f"행동 {lab(cond['action'])}"] if cond.get("action") else []
+    parts += [f"태그 {lab(t)}" for t in cond.get("tags") or []]
     parts += [f"묶음 {cond['group']}"] if cond.get("group") else []
     return " · ".join(parts)
 
@@ -219,7 +220,7 @@ def search(v: Video, text: str) -> dict:
     found = match(scenes, cond) if has_conditions(cond) else list(scenes)
     by = {s["id"]: "conditions" for s in found} if has_conditions(cond) else {}
     if has_conditions(cond) and not found:  # 조건에서 이미 0개면 LLM 고르기로 넘기지 않는다 (12-04 코드 리뷰: 엉뚱한 안내)
-        note = "조건에 맞는 장면이 없습니다: " + describe(cond)
+        note = "조건에 맞는 장면이 없습니다: " + describe(cond, genres.of(v.genre).get("scene_labels"))
     elif cond["rest"]:
         ids, note = pick(cond["rest"], text, found)
         calls += 1

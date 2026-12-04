@@ -27,3 +27,16 @@ class BundleTest(SimpleTestCase):
         drama = bundle.lines(bundles.drama(lines=[LINE]))  # 드라마 line id "line-3" → 3, 3.5.0 은 빈 칸도 null 로 있음
         self.assertEqual(drama, [{**want[0], "subtitle": None, "speaker": None, "on_screen": [], "voice_group": None}])
         self.assertEqual(bundle.duration(bundles.drama(duration=42.0)), 42.0)
+
+
+class StoredSourceTest(SimpleTestCase):
+    def test_review_first(self):
+        """수정본(analyzer_review.json)이 있으면 그것, 없으면 원본(analyzer.json) (12-04)."""
+        from unittest import mock
+
+        files = {"raw/ep/manifest.json": {"bundle_key": "d/ep/analyzer.json", "review_key": "d/ep/analyzer_review.json"},
+                 "d/ep/analyzer.json": {"v": "원본"}, "d/ep/analyzer_review.json": {"v": "수정본"}}
+        with mock.patch("config.storage.get_json", side_effect=files.get):
+            self.assertEqual(bundle.StoredSource("ep").json("analyzer"), {"v": "수정본"})
+            files["raw/ep/manifest.json"] = {"bundle_key": "d/ep/analyzer.json", "review_key": None}
+            self.assertEqual(bundle.StoredSource("ep").json("analyzer"), {"v": "원본"})

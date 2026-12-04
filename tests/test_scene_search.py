@@ -59,7 +59,7 @@ class SceneSearchTest(TestCase):
         with mock.patch(LLM, return_value=cond) as gen:
             body = self.post("은호가 웃으며 걷는 장면").json()
         self.assertEqual((gen.call_count, body["llm_calls"], body["scenes"]), (1, 1, []))
-        self.assertEqual(body["note"], "조건에 맞는 장면이 없습니다: 강은호 · 행동 walk")
+        self.assertEqual(body["note"], "조건에 맞는 장면이 없습니다: 강은호 · 행동 걷기")  # 장르 정의 이름표
 
     def test_nothing_understood(self):
         with mock.patch(LLM, return_value={"people": [], "tags": [], "title": "x"}):

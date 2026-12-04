@@ -39,9 +39,15 @@ class GenresTest(TestCase):
         """0025 마이그레이션 전에 받은 줄(정의 칸이 빔)은 10분을 기다리지 않고 바로 다시 읽는다 (코드 리뷰 12-04)."""
         genres.all()
         GenreDef.objects.update(definition={})  # 방금 받았지만 정의가 빔
-        genres._last_try = genres.time.monotonic()  # 방금 시도했어도
-        self.assertEqual(genres.of("drama").definition["shorts"]["layout"], "drama")
+        genres._last_try = 0.0
+        self.assertEqual(genres.of("drama").definition["shorts"]["layout"], "drama")  # 10분 안 지났어도 바로
         self.assertTrue(all(GenreDef.objects.values_list("definition", flat=True)))
+        # 저장소가 꺼졌으면 빈 정의라도 60초 안에는 다시 묻지 않는다 (요청마다 기다리지 않게)
+        GenreDef.objects.update(definition={})
+        genres._last_try = 0.0
+        with mock.patch("domain.common.genres._load", side_effect=ApiError("연결 안 됨", 502)) as load:
+            genres.all(); genres.all(); genres.all()
+        self.assertEqual(load.call_count, 1)
 
     def test_empty_answer_keeps_last(self):
         """analyzer 가 빈 목록을 줘도 받아 둔 장르 정의를 지우지 않는다 (코드 리뷰 12-02)."""

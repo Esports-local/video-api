@@ -31,7 +31,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, work_name, title, lang, match, set_number, video, **options):
         out = stored(work_name)
-        if not out.manifest.get("bundle_key"):
+        if not (out.manifest.get("review_key") or out.manifest.get("bundle_key")):
             raise CommandError(f"MinIO 에 결과가 없습니다: raw/{work_name}/manifest.json "
                                f"(analyzer 에서 python -m pipeline.store outputs/{work_name})")
         if bool(match) != bool(set_number):
