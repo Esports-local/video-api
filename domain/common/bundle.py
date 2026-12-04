@@ -51,7 +51,7 @@ class StoredSource:
         return self.storage.get_json(f"{self.prefix}{name}.json")
 
     def face_key(self, thumb_path: str) -> str | None:
-        return self.prefix + thumb_path  # raw/<영상>/faces/F1/5.0.jpg (공개 읽기)
+        return self.prefix + thumb_path  # raw/<영상>/<실행>/faces/F1/5.0.jpg (공개 읽기)
 
 
 def source(src) -> "LocalSource | StoredSource":

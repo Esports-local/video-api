@@ -37,7 +37,7 @@ class Video(models.Model):
     # 단계 상태 [{stage, status(done · failed), elapsed_sec, error}]: 드라마 run.json, LoL analyzer.json header.stages · stages_failed
     run_log = models.JSONField(default=list, blank=True)
     results = models.JSONField(default=dict, blank=True)  # analyzer.json 전체
-    scene_index = models.JSONField(default=dict, blank=True)  # 검색용 장면 목록 (analyzer raw/<영상>/scene_index.json, 18번)
+    scene_index = models.JSONField(default=dict, blank=True)  # 검색용 장면 목록 (analyzer raw/<영상>/<실행>/scene_index.json, 18번)
     # segments 단계가 감지한 원래 장면 전환 [{id(정수), start_sec, end_sec, kind, black}] (컷 검수 19~22번):
     # 드라마 cuts.json, LoL analyzer.json header.transitions (앞뒤 구간 before · after 도 있음)
     transitions = models.JSONField(default=list, blank=True)

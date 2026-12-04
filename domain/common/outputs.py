@@ -18,7 +18,7 @@ def stored(work_name: str) -> "bundle.StoredSource":
 
 def attach_face_keys(src, faces: list[dict]) -> None:
     """faces.json 의 대표 얼굴·장면별 얼굴(thumb_path, analyzer 작업 폴더 기준)에 저장소 key(thumb_key)를 붙인다.
-    analyzer 가 raw/<영상>/faces/ 에 올려 두었다 (공개 읽기, 23번이 주소로 준다)."""
+    analyzer 가 raw/<영상>/<실행>/faces/ 에 올려 두었다 (공개 읽기, 23번이 주소로 준다)."""
     for x in (y for c in faces for y in [c, *(c.get("samples") or [])]):
         if x.get("thumb_path"):
             x["thumb_key"] = src.face_key(x["thumb_path"])
@@ -36,7 +36,7 @@ def save_video(out, work_name: str, title: str, lang: str, lol: dict | None = No
     - LoL: header.context(op.gg 경기 정보) → esport.LolGame.header (op.gg 에서 못 받았으면 비어 있어 이전 헤더를 둔다),
       단계 상태 · 전환은 analyzer.json header 에서
     - 드라마 (3.5.0): show.json → drama.Cast · DramaEpisode.tmdb (drama.cast.sync_cast), faces.json → DramaEpisode.faces
-      (썸네일은 analyzer 가 올린 MinIO raw/<영상>/faces/, 인물이 바뀌었으면 Face 를 새로), highlights.json → DramaEpisode.highlights, cuts.json → transitions,
+      (썸네일은 analyzer 가 올린 MinIO raw/<영상>/<실행>/faces/, 인물이 바뀌었으면 Face 를 새로), highlights.json → DramaEpisode.highlights, cuts.json → transitions,
       run.json → run_log. 없는 옆 파일의 칸은 그대로 둔다 (단계 상태·전환은 analyzer.json header 로)
     analyzer.json 장르가 영상 장르와 다르면 장르 정보는 쓰지 않는다.
 

@@ -6,7 +6,7 @@
 3. match: 코드가 조건에 맞는 장면을 거른다.
 4. pick: 조건으로 못 바꾼 부분(rest)이 있으면 LLM 이 남은 장면의 text 만 읽고 고른다 (장면 수·글자 수 상한).
 
-장면 목록은 analyzer 가 만든 raw/<영상>/scene_index.json 을 save_video 때 Video.scene_index 에 받아 둔 것.
+장면 목록은 analyzer 가 만든 raw/<영상>/<실행>/scene_index.json 을 save_video 때 Video.scene_index 에 받아 둔 것.
 """
 
 import hashlib

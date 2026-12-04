@@ -99,7 +99,7 @@ class CharactersTest(TestCase):
         self.assertIn("scenes", r["faces"][0])
 
     def test_face_thumbs_go_to_storage(self):
-        """장면별 얼굴 썸네일: analyzer 가 MinIO raw/<이름>/faces/ 에 올려 둔 것의 key 를 DB 에, 23번은 공개 URL (12-04)."""
+        """장면별 얼굴 썸네일: analyzer 가 MinIO raw/<이름>/<실행>/faces/ 에 올려 둔 것의 key 를 DB 에, 23번은 공개 URL (12-04)."""
         from domain.common import bundle, outputs
 
         class Stored(bundle.LocalSource):  # MinIO 대신 폴더, 썸네일 key 는 StoredSource 와 같은 모양

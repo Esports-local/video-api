@@ -1,4 +1,4 @@
-"""MinIO 에 올라간 analyzer 결과(raw/<이름>/manifest.json → 최종 analyzer.json)를 영상(Video)으로 저장한다. 같은 이름은 덮어쓴다.
+"""MinIO 에 올라간 analyzer 결과(raw/<이름>/manifest.json → 가장 최근 실행의 analyzer.json)를 영상(Video)으로 저장한다. 같은 이름은 덮어쓴다.
 
     python manage.py import_outputs words_test_1080 --title "Worlds 2026 4강 T1 vs BLG 2세트" --lang ko \\
         --match 32706 --set 2
