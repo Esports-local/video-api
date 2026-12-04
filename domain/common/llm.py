@@ -15,10 +15,6 @@ API = "https://generativelanguage.googleapis.com/v1beta/models"
 DEFAULT_MODEL = "gemini-3.8-flash"
 
 
-def available() -> bool:
-    return bool(os.environ.get("GEMINI_API_KEY"))
-
-
 def generate_json(system: str, user: str, schema: dict, temperature: float = 0.1, timeout: float = 60) -> dict:
     """JSON 으로만 답하게 한다 (응답 스키마 지정). 실패하면 ApiError 502."""
     key = os.environ.get("GEMINI_API_KEY")

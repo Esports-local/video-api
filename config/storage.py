@@ -1,8 +1,7 @@
 """MinIO(S3 호환) 접근.
 
-- 내부 클라이언트: api 컨테이너 → MinIO (S3_ENDPOINT_URL). 업로드·조회·버킷 관리
-- 공개 클라이언트: presigned URL 생성 전용 (S3_PUBLIC_ENDPOINT_URL).
-  서명에 host 가 포함되므로 브라우저가 접속할 주소로 서명해야 한다.
+- 클라이언트: api 컨테이너 → MinIO (S3_ENDPOINT_URL). 조회·삭제·버킷 관리
+- 브라우저용 주소는 S3_PUBLIC_ENDPOINT_URL 로 만든다 (public_url, 공개 경로만)
 
 버킷 구조 (12-04, analyzer 가 결과를 올리고 api 는 읽기만 한다. analyzer pipeline/store.py)
 - raw/<영상>/            분석 중간 결과를 파일마다 따로 (work/*.json, 드라마 옆 파일, scene_index.json, faces/, manifest.json)
@@ -54,12 +53,6 @@ def _client(endpoint: str):
 def client():
     """내부 접근용 S3 클라이언트."""
     return _client(settings.S3_ENDPOINT_URL)
-
-
-@cache
-def public_client():
-    """presigned URL 생성용 S3 클라이언트 (네트워크 접속은 하지 않음)."""
-    return _client(settings.S3_PUBLIC_ENDPOINT_URL)
 
 
 def _error_code(e: ClientError) -> str:
@@ -132,36 +125,6 @@ def get_json(key: str):
     return json.loads(body.decode("utf-8"))
 
 
-def list_keys(prefix: str, suffix: str = "") -> list[str]:
-    """prefix 로 시작하고 suffix 로 끝나는 key 목록."""
-    out = []
-    for page in client().get_paginator("list_objects_v2").paginate(Bucket=settings.S3_BUCKET, Prefix=prefix):
-        out += [o["Key"] for o in page.get("Contents") or [] if o["Key"].endswith(suffix)]
-    return out
-
-
-def presigned_url(key: str | None, expires: int | None = None) -> str | None:
-    """비공개 객체의 presigned GET URL. key 가 없으면 None."""
-    if not key:
-        return None
-    return public_client().generate_presigned_url(
-        "get_object",
-        Params={"Bucket": settings.S3_BUCKET, "Key": key},
-        ExpiresIn=expires or settings.S3_PRESIGN_EXPIRES,
-    )
-
-
 def delete_file(key: str) -> None:
     """저장소 key 를 지운다 (없어도 오류 아님)."""
     client().delete_object(Bucket=settings.S3_BUCKET, Key=key)
-
-
-def delete_prefix(prefix: str) -> None:
-    """prefix 로 시작하는 파일을 모두 지운다 (다시 올리기 전에 예전 것 정리)."""
-    s3 = client()
-    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=settings.S3_BUCKET, Prefix=prefix):
-        keys = [{"Key": o["Key"]} for o in page.get("Contents") or []]
-        if keys:
-            s3.delete_objects(Bucket=settings.S3_BUCKET, Delete={"Objects": keys})
-
-
